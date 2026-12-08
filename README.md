@@ -4,6 +4,18 @@ Device control for a home network, running on a Linux box that is the house rout
 devices get internet and when, shows how the connection is doing, manages DHCP, and has a TV view
 with a screensaver drawn from the house's live traffic.
 
+On the TV:
+
+| Home | The screensaver: Highway |
+|---|---|
+| ![The TV's Home: tiles, the live rate, the constellation and the busiest devices](docs/tv-home.png) | ![Highway: a night drive whose speed is the house's traffic](docs/tv-flow-highway.png) |
+| **Orbit** | **Neighbourhood** |
+| ![Orbit: devices circling the router, traffic flowing to the internet](docs/tv-flow-space.png) | ![Neighbourhood: a town whose streets carry each device's data](docs/tv-flow-town.png) |
+| **Forest** | **Settings** |
+| ![Forest: a tree for each device, green while it's busy](docs/tv-flow-forest.png) | ![The TV's settings: theme, screensaver, its look and sound](docs/tv-settings.png) |
+
+The pictures use a made-up house: invented devices and traffic.
+
 **This is for reading, not installing.** It is a published copy of part of a private project, and it
 depends on one house's setup. See [Caveats](#caveats).
 
