@@ -16,3 +16,4 @@ Made by `tools/highway_sounds.py` from the USC film sound libraries on archive.o
 | `rain.mp3` | INTERIOR/RAINInt_Rain on a flat roof_CS_USC | SSE_Library_RAIN |
 | `lava.mp3` | LAVA/GEOLava_Volcano and lava flow_CS_USC | SSE_Library_GEOTHERMAL |
 | `pass.mp3` | GENERIC BY/VEHBy_Large old car by medium speed on paved road_CS_USC | SSE_Library_VEHICLES |
+| `tank.mp3` | G15-26-Tanks Close Up | GOLD_TAPE_15_Tanks_Bulldozers |

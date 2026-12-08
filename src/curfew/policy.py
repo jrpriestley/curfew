@@ -7,7 +7,14 @@ import secrets
 from curfew.config import RECENT_DAYS
 from curfew.devices import MAX_NAME, display_name
 from curfew.leases import MAC_RE, Lease, is_private, is_router
-from curfew.schedules import TIME_RE, apply_override, local_now, profile_block_reason
+from curfew.schedules import (
+    TIME_RE,
+    apply_override,
+    bonus_window,
+    is_held,
+    local_now,
+    profile_block_reason,
+)
 from curfew.state import macs_with
 
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
@@ -111,15 +118,26 @@ def put_in_profile(state: dict, mac: str, profile: dict | None) -> None:
         state["devices"].setdefault(mac, {})["known"] = True
 
 
-def apply_profile_action(state: dict, fields: dict[str, str]) -> str | None:
+# What a parent's account may do (`[web] parents`), each for an hour at most: pause, a pause
+# lifted (their Resume), bonus time and its end. Nothing that lasts: no schedules, sites,
+# devices moved between profiles; those, and everything else, are the admin's.
+PARENT_ACTIONS = {"pause_for", "pause_all", "resume", "resume_all", "bonus", "end_bonus"}
+PARENT_PAUSES = {"30": "30 min", "60": "1 hour"}
+PARENT_MOST = dt.timedelta(hours=1)
+
+
+def apply_profile_action(state: dict, fields: dict[str, str], parent: bool = False) -> str | None:
     """Apply one profile form post in place.
 
     Returns the page to show next when the action makes or removes one
     (create, delete); None means back to the page the form was on. Raises
-    ValueError for anything malformed.
+    ValueError for anything malformed, and PermissionError for what a ``parent``
+    may not do.
     """
     action = fields.get("action", "")
     profiles = state["profiles"]
+    if parent:
+        return apply_parent_action(state, fields)
     if action == "create":
         name = fields.get("name", "").strip()[:MAX_NAME]
         if not name:
@@ -188,3 +206,30 @@ def apply_profile_action(state: dict, fields: dict[str, str]) -> str | None:
     else:
         raise ValueError("Unknown action.")
     return None
+
+
+def apply_parent_action(state: dict, fields: dict[str, str]) -> None:
+    """Apply a parent's profile post: an hour at most of anything, a Resume a lift.
+
+    A pause until resumed or till morning, or a resume for good, is the admin's.
+    """
+    action, minutes = fields.get("action", ""), fields.get("minutes", "")
+    if action not in PARENT_ACTIONS:
+        raise PermissionError("Only the admin account can do that.")
+    if action in {"pause_for", "pause_all"} and minutes not in PARENT_PAUSES:
+        raise PermissionError("This account pauses for an hour at most.")
+    now = local_now()
+    if action.endswith("_all"):
+        for profile in state["profiles"].values():
+            if action == "pause_all":
+                apply_override(profile, "pause_for", minutes, now)
+            elif is_held(profile, now):
+                apply_override(profile, "lift", "", now)
+        return
+    profile = state["profiles"].get(fields.get("id", ""))
+    if profile is None:
+        raise ValueError("Unknown profile.")
+    apply_override(profile, "lift" if action == "resume" else action, minutes, now)
+    window = bonus_window(profile) if action == "bonus" else None
+    if window and window[1] - max(window[0] or now, now) > PARENT_MOST:
+        raise PermissionError("This account gives an hour of bonus time at most.")

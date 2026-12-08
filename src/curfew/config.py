@@ -33,7 +33,14 @@ APP_NAME = "curfew"
 
 # [web]
 BIND_ADDRESS = (str(setting("web", "host", "0.0.0.0")), int(setting("web", "port", 8088)))
-ALLOWED_USERS = frozenset(setting("web", "users", ["curfew-admin", "al"]))  # no shell, no SSH
+# The page's own name, with a dot (passkeys refuse a name without one), and the short name
+# people type, sent on to it.
+SITE_NAME = str(setting("web", "name", "curfew.home.arpa"))
+SHORT_NAME = SITE_NAME.split(".")[0]
+ALLOWED_USERS = frozenset(setting("web", "users", ["bo-web", "al"]))  # no shell, no SSH
+# Of those, the ones that only pause and resume profiles, for an hour at most (policy's
+# PARENT_ACTIONS): a phone a child can pick up shouldn't hold the whole house.
+PARENTS = frozenset(setting("web", "parents", ["al"])) & ALLOWED_USERS
 # Read-only accounts (also no shell, no SSH): Home and the screensaver, nothing that changes
 VIEWERS = frozenset(setting("web", "viewers", ["cy"])) - ALLOWED_USERS
 TLS_DIR = Path(setting("web", "tls_dir", "/etc/homehub-router/tls"))
@@ -48,6 +55,7 @@ TRAFFIC_DB = STATE_DIR / "traffic.db"
 PIHOLE_STAMP = STATE_DIR / "pihole-sync.json"
 SPEEDTEST_MARK = STATE_DIR / "speedtest-started"  # when the last test began (Orbit's probe)
 SESSIONS_FILE = STATE_DIR / "sessions.json"  # who is signed in, kept over a restart
+PASSKEYS_FILE = STATE_DIR / "passkeys.json"  # each account's passkeys (public keys only)
 TV_KEY_FILE = STATE_DIR / "tv-key"  # the read-only TV dashboard's key (curfew tv-link)
 IEEE_DIR = Path(setting("paths", "ieee_dir", "/usr/share/ieee-data"))
 EMBER_DIR = Path(setting("paths", "ember_dir", "/usr/local/share/ember"))  # not ours to ship

@@ -13,26 +13,30 @@
   function layerX(item) {
     return item.at - odometer * item.rate;
   }
-  // A tower in sight still standing, for a rock to hit (as drawRises places them).
-  function standingTower() {
-    var rise = RISES.asteroids, layer = odometer * RISE_RATE, found = [];
+  // A tower in sight of the biome's skyline still standing, for a rock to hit (as drawRises
+  // places them).
+  function standingTower(home) {
+    var rise = RISES[BIOMES[home].skyline], layer = odometer * RISE_RATE, found = [];
+    if (!rise) {
+      return null;
+    }
     for (var m = Math.floor((layer + 40) / rise.gap); m <= Math.floor((layer + cols - 40) / rise.gap); m += 1) {
       var seed = seeded(m * 7919 + rise.salt)();
       var at = m * rise.gap + seed * rise.gap * 0.35;
-      var sprite = riseSprites['asteroids' + m];
+      var sprite = riseSprites[home + m];
       if (seed > 1 - rise.empty || smashed[m] || !sprite) {
         continue;
       }
-      found.push({m: m, seed: seed, at: at + sprite.width / 2, y: SKYLINE_FOOT - 4 - (sprite.height - 4) * HIT_LEFT});
+      found.push({home: home, m: m, seed: seed, at: at + sprite.width / 2, y: SKYLINE_FOOT - 4 - (sprite.height - 4) * HIT_LEFT});
     }
     return found.length ? found[Math.floor(Math.random() * found.length)] : null;
   }
   function launchRock() {
-    var tower = Math.random() < 0.35 ? standingTower() : null;
+    var tower = Math.random() < 0.35 ? standingTower(biomeAt(odometer + cols * 0.5, 1)) : null;
     var rock;
     if (tower) {
       // Its ruin made now, while the rock falls, so the impact's frame makes nothing.
-      riseSprite('asteroids-ruined' + tower.m, RISES.asteroidsHit, tower.seed, Math.min(k, 2)).used = Date.now();
+      riseSprite(tower.home + '-ruined' + tower.m, RISES[BIOMES[tower.home].skylineRuined], tower.seed, Math.min(k, 2)).used = Date.now();
       rock = {tower: tower.m, depth: 0, rate: RISE_RATE, at: tower.at, y: tower.y};
     } else {
       var depth = Math.random();
@@ -74,7 +78,7 @@
   }
   // Called after the band: what's nearer (the hills) hides what falls behind it.
   function drawImpacts(time, seconds) {
-    var here = deepIn(odometer + cols * 0.5, 'asteroids');
+    var mid = odometer + cols * 0.5, here = has(biomeAt(mid, 1), 'impacts') ? deepIn(mid, biomeAt(mid, 1)) : 0;
     if (here > 0.3 && (rockDue -= seconds) <= 0) {
       rockDue = 1 + Math.random() * 2.6;
       launchRock();

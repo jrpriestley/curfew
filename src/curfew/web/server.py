@@ -2,6 +2,7 @@
 
 import copy
 import datetime as dt
+import hashlib
 import html
 import http.server
 import json
@@ -17,11 +18,16 @@ from collections.abc import Callable
 
 from curfew.cache import Recent
 from curfew.config import (
+    ALLOWED_USERS,
     APP_NAME,
     BIND_ADDRESS,
     EMBER_DIR,
     LINE_BPS,
+    PARENTS,
+    PASSKEYS_FILE,
     SESSIONS_FILE,
+    SHORT_NAME,
+    SITE_NAME,
     TLS_DIR,
     TRAFFIC_DB,
     VIEWERS,
@@ -60,9 +66,11 @@ from curfew.traffic import RANGES, device_payload, devices_payload, live_payload
 from curfew.wake import wake
 from curfew.weather import current_weather
 from curfew.web.auth import (
+    LOCK_SECONDS,
     SESSION_COOKIE,
     SESSION_SECONDS,
     TV_COOKIE,
+    Passkeys,
     Sessions,
     Shadow,
     tv_key_valid,
@@ -75,6 +83,7 @@ from curfew.web.layout import (
     FLOW_SOUNDS,
     PAGE_SCRIPT,
     PAGE_STYLE,
+    PASSKEY_COOKIE,
     STATIC,
     THEME_COOKIE,
     THEMES,
@@ -88,6 +97,8 @@ from curfew.web.pages.flow import (
     DEFAULT_PREFS,
     FLOW_COOKIE,
     FLOW_LOOKS,
+    HOLD_CHOICES,
+    HOLD_COOKIE,
     SAVER_CHOICES,
     SAVER_COOKIE,
     SCREEN_THEMES,
@@ -111,6 +122,7 @@ from curfew.web.pages.profile import render_profile
 from curfew.web.pages.tv import TV_SETTINGS, TV_TABS, render_tv, render_tv_settings
 from curfew.web.pages.usage import render_usage, usage_target
 from curfew.web.undo import FLASH_COOKIE, UndoLog, describe, restorer, toast_html
+from curfew.web.webauthn import b64url, check_new_key, check_signed, unb64url
 
 
 class App:
@@ -120,6 +132,7 @@ class App:
         """Set up auth and the undo log."""
         self.shadow = Shadow()
         self.sessions = Sessions(SESSIONS_FILE)
+        self.passkeys = Passkeys(PASSKEYS_FILE)
         self.undo = UndoLog()
 
     def change(self, mutate: object) -> object:
@@ -210,12 +223,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return None
 
     def signed_in(self) -> bool:
-        """Return True if the request carries a live session."""
-        return self.app.sessions.valid(self.cookie_value(SESSION_COOKIE))
+        """Return True if the request carries a live session: once an account has a passkey,
+        only a passkey's (its password alone no longer signs in)."""
+        token = self.cookie_value(SESSION_COOKIE)
+        if not self.app.sessions.valid(token):
+            return False
+        user = self.app.sessions.user(token) or ""
+        return self.app.sessions.by(token) == "passkey" or not self.app.passkeys.of(user)
+
+    def login_page(self, error: str = "") -> str:
+        """Return the sign-in page, saying so if it's a passkey's session locked; the passkey
+        first where one's signed in before, asked for at once unless just signed out."""
+        locked = self.app.sessions.locked(self.cookie_value(SESSION_COOKIE))
+        first = locked or self.cookie_value(PASSKEY_COOKIE) == "1"
+        out = "out=1" in urllib.parse.urlsplit(self.path).query
+        return render_login(error, locked=locked, first=first, auto=not error and not out)
+
+    def site(self) -> tuple[str, str]:
+        """Return the passkeys' site (the host's name, no port) and this page's origin."""
+        host = self.headers.get("Host", "")
+        return host.rsplit(":", 1)[0], f"https://{host}"
+
+    def send_json(self, data: object, status: int = 200, headers: dict | None = None) -> None:
+        """Send ``data`` as JSON."""
+        self.send(status, json.dumps(data).encode(), "application/json", headers)
+
+    def user(self) -> str:
+        """Return the account signed in ('' for none)."""
+        return self.app.sessions.user(self.cookie_value(SESSION_COOKIE)) or ""
+
+    def role(self) -> str:
+        """Return what the session's account may do: ``admin`` everything, ``parent`` pause
+        and resume profiles from Home (an hour at most), ``viewer`` look at Home."""
+        user = self.user()
+        return "viewer" if user in VIEWERS else "parent" if user in PARENTS else "admin"
 
     def viewer(self) -> bool:
         """Return True for a read-only account's session: Home and the screensaver only."""
-        return self.app.sessions.user(self.cookie_value(SESSION_COOKIE)) in VIEWERS
+        return self.role() == "viewer"
 
     def send(
         self,
@@ -257,6 +302,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ).replace(
                 "<title>", f'<meta name="theme-color" content="{THEMES[theme][2]}"><title>', 1
             )
+        # A passkey's session: the page reloads, to be locked, if it's put away too long.
+        if self.app.sessions.by(self.cookie_value(SESSION_COOKIE)) == "passkey":
+            body = body.replace("<body>", f'<body data-lock="{LOCK_SECONDS}">', 1)
         token = self.cookie_value(FLASH_COOKIE)
         if token is not None and "</main>" in body and not (headers or {}).get("Set-Cookie"):
             headers = {**(headers or {}), "Set-Cookie": f"{FLASH_COOKIE}=; Path=/; Max-Age=0"}
@@ -298,13 +346,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 saved = state["devices"].get(mac, {})
                 return display_name(mac, saved, leases.get(mac), conf_names) or mac
 
-            record["message"] = describe(path, fields, state, name_of)
+            record["message"] = describe(path, fields, state, name_of, self.role() == "parent")
             result = mutate(state)
             record["after"] = copy.deepcopy(state)
             return result
 
         result = self.app.change(tracked)
-        return result, self.app.undo.add(record["message"], record["before"], record["after"])
+        # Who changed what, in the journal: a change al didn't make shows whose it was.
+        print(f"{self.user()}: {record['message']}", file=sys.stderr)
+        token = self.app.undo.add(
+            record["message"], record["before"], record["after"], self.user()
+        )
+        return result, token
 
     def form(self) -> dict[str, str]:
         """Parse a urlencoded POST body (at most MAX_FORM_BYTES).
@@ -388,6 +441,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Return what this screen keeps (its cookies), else the defaults."""
         theme, saver = self.cookie_value(THEME_COOKIE), self.cookie_value(SAVER_COOKIE)
         look, sound = self.cookie_value(FLOW_COOKIE), self.cookie_value(SOUND_COOKIE)
+        hold = self.cookie_value(HOLD_COOKIE)
         if sound == "on":
             sound = "full"  # (what it was till 1.135.0, kept for a year)
         return ScreenPrefs(
@@ -395,6 +449,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             saver if saver in SAVER_CHOICES else DEFAULT_PREFS.saver,
             look if look in FLOW_LOOKS else DEFAULT_PREFS.flow,
             sound if sound in SOUND_CHOICES else DEFAULT_PREFS.sound,
+            hold if hold in HOLD_CHOICES else DEFAULT_PREFS.hold,
         )
 
     def send_tv(self, url: urllib.parse.SplitResult) -> None:
@@ -421,8 +476,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path == TV_FLOW and self.signed_in() and not is_tv:
             self.move_to_flow(url)
             return
-        if url.path != TV_LIVE and self.viewer() and not is_tv:
-            self.redirect("/")  # a read-only account sees Flow, not the TV's tabs
+        if url.path != TV_LIVE and self.role() != "admin" and not is_tv:
+            self.redirect("/")  # a viewer or a parent sees Flow, not the TV's tabs
             return
         if not self.tv_allowed():
             if url.path == TV_LIVE:
@@ -504,6 +559,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             FLOW_COOKIE: self.screen_prefs().flow,
             SOUND_COOKIE: self.cookie_value(SOUND_COOKIE) and self.screen_prefs().sound,
             ZEN_COOKIE: self.cookie_value(ZEN_COOKIE),
+            HOLD_COOKIE: self.cookie_value(HOLD_COOKIE) and self.screen_prefs().hold,
         }
         cookies = [
             f"{name}={value}; Path={FLOW}; Secure; SameSite=Lax; Max-Age=31536000"
@@ -515,7 +571,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def send_flow(self, url: urllib.parse.SplitResult) -> None:
         """Serve Flow to whoever's signed in (a TV has its own, /tv/flow)."""
         if not self.signed_in():
-            self.send_html(render_login())
+            self.send_html(self.login_page())
             return
         if self.cookie_value(FLOW_COOKIE) not in FLOW_LOOKS:
             self.redirect(TV_FLOW + (f"?{url.query}" if url.query else ""))
@@ -531,6 +587,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (http.server naming)
         """Serve a page, the live counters, a public file, or the login page."""
         url = urllib.parse.urlsplit(self.path)
+        if self.headers.get("Host", "").rsplit(":", 1)[0] == SHORT_NAME:
+            # https://curfew still works, as the dotted name its passkeys are made for.
+            self.send(302, headers={"Location": f"https://{SITE_NAME}{self.path}"})
+            return
         if self.send_public(url.path):
             return
         if url.path in {path for _key, path, _label in TV_TABS} | {TV_LIVE, TV_FLOW}:
@@ -546,7 +606,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_live(url)
             return
         if url.path in PARTS:
-            if self.signed_in() and not self.viewer():
+            if self.signed_in() and self.role() == "admin":
                 self.send(200, PARTS[url.path]().encode(), "text/html; charset=utf-8")
             else:
                 self.send(401)
@@ -555,9 +615,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_message(404, "Not found.")
             return
         if not self.signed_in():
-            self.send_html(render_login())
+            self.send_html(self.login_page())
             return
-        if url.path != "/" and self.viewer():
+        if url.path != "/" and self.role() != "admin":
             self.redirect("/")
             return
         now = dt.datetime.now(dt.UTC)
@@ -645,7 +705,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.send_html(
                     render_home(
-                        state, leases, conf_names, router_active(), now, traffic, self.viewer()
+                        state,
+                        leases,
+                        conf_names,
+                        router_active(),
+                        now,
+                        traffic,
+                        self.role(),
+                        parse_folds(self.cookie_value(FOLD_COOKIE)),
+                        self.app.passkeys.of(self.user()),
                     )
                 )
         finally:
@@ -662,6 +730,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/login":
             self.login(fields, self.client_address[0])
             return
+        if path == "/passkey/begin" and fields.get("purpose") == "signin":
+            self.send_json({"challenge": self.app.passkeys.challenge(), "rp": self.site()[0]})
+            return
+        if path == "/passkey/signin":
+            self.passkey_signin(fields, self.client_address[0])
+            return
         # The theme is a display choice, so the login page can change it too.
         if path == "/theme" and fields.get("theme") in THEMES:
             theme = fields["theme"]
@@ -675,14 +749,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == TV_SETTINGS:
             # What Settings keeps on the TV, each in its own cookie for a year: the
             # theme (shared with the web pages), when the screensaver starts, its look,
-            # its sound.
+            # its sound, Highway's biome held or not.
             theme, saver, look = fields.get("theme"), fields.get("saver"), fields.get("flow")
-            sound = fields.get("sound")
+            sound, hold = fields.get("sound"), fields.get("hold")
             if not self.tv_allowed() or not (
                 theme in SCREEN_THEMES
                 or saver in SAVER_CHOICES
                 or look in FLOW_LOOKS
                 or sound in SOUND_CHOICES
+                or hold in HOLD_CHOICES
             ):
                 self.send_message(403, "Forbidden.")
                 return
@@ -694,6 +769,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else f"{FLOW_COOKIE}={look}; Path=/tv"
                 if look in FLOW_LOOKS
                 else f"{SOUND_COOKIE}={sound}; Path=/tv"
+                if sound in SOUND_CHOICES
+                else f"{HOLD_COOKIE}={hold}; Path=/tv"
             )
             self.redirect(
                 TV_SETTINGS, {"Set-Cookie": f"{cookie}; Secure; SameSite=Lax; Max-Age=31536000"}
@@ -712,10 +789,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/logout":
             self.app.sessions.end(self.cookie_value(SESSION_COOKIE))
-            self.redirect("/", {"Set-Cookie": f"{SESSION_COOKIE}=; Path=/; Max-Age=0"})
+            # Marked, so the sign-in page doesn't ask for the passkey straight back.
+            self.redirect("/?out=1", {"Set-Cookie": f"{SESSION_COOKIE}=; Path=/; Max-Age=0"})
             return
         if self.viewer():
             self.send_message(403, "This account can only look.")
+            return
+        if path.startswith("/passkey/"):
+            self.passkey_change(path, fields)
+            return
+        parent = self.role() == "parent"
+        if parent and path not in {"/profile", "/undo"}:
+            self.send_message(403, "This account can only pause and resume profiles.")
             return
         setting = next(
             (
@@ -743,8 +828,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/profile":
             try:
                 target, token = self.apply(
-                    path, fields, lambda state: apply_profile_action(state, fields)
+                    path, fields, lambda state: apply_profile_action(state, fields, parent)
                 )
+            except PermissionError as error:
+                self.send_message(403, str(error))
+                return
             except ValueError as error:
                 self.send_message(400, str(error))
                 return
@@ -794,7 +882,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         if path == "/undo":
-            change = self.app.undo.take(fields.get("token", ""))
+            change = self.app.undo.take(fields.get("token", ""), self.user())
             if change is None:
                 self.send_message(410, "Too late to undo that.")
                 return
@@ -803,6 +891,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError as error:
                 self.send_message(409, str(error))
                 return
+            print(f"{self.user()}: undid {change.message}", file=sys.stderr)
             self.redirect_with_toast(self.back(), self.app.undo.add(f"Undone: {change.message}"))
             return
         self.send_message(400, "Bad request.")
@@ -811,6 +900,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Check credentials and start a session."""
         if self.app.sessions.locked_out(address):
             self.send_html(render_login("Too many attempts. Try again in 10 minutes."), 429)
+            return
+        if self.app.passkeys.of(fields.get("user", "")):
+            # Said before the password is checked, so it tells nothing about the password.
+            self.send_html(
+                render_login("This account signs in with its passkey.", first=True), 403
+            )
             return
         if self.app.shadow.verify(fields.get("user", ""), fields.get("password", "")):
             token = self.app.sessions.create(fields.get("user", ""))
@@ -823,6 +918,87 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.app.sessions.record_failure(address)
         time.sleep(1)
         self.send_html(render_login("Wrong user or password."), 401)
+
+    def passkey_change(self, path: str, fields: dict[str, str]) -> None:
+        """Start adding a passkey to the account signed in, add it, or remove one."""
+        user = self.app.sessions.user(self.cookie_value(SESSION_COOKIE)) or ""
+        rp_id, origin = self.site()
+        if path == "/passkey/begin" and fields.get("purpose") == "add":
+            self.send_json(
+                {
+                    "challenge": self.app.passkeys.challenge(user),
+                    "rp": {"id": rp_id, "name": APP_NAME},
+                    # The same each time for the account, and no more than that.
+                    "user": {
+                        "id": b64url(hashlib.sha256(user.encode()).digest()[:16]),
+                        "name": user,
+                    },
+                    "exclude": [key["id"] for key in self.app.passkeys.of(user)],
+                }
+            )
+            return
+        if path == "/passkey/add":
+            try:
+                if not self.app.passkeys.take(fields.get("challenge", ""), user):
+                    raise ValueError("no such challenge")
+                key_id, x, y = check_new_key(
+                    unb64url(fields.get("clientData", "")),
+                    unb64url(fields.get("attestation", "")),
+                    fields["challenge"],
+                    origin,
+                    rp_id,
+                )
+            except ValueError:
+                self.send(400)
+                return
+            self.app.passkeys.add(user, fields.get("name", ""), rp_id, key_id, x, y)
+            # Face ID was just used, so this session counts as a passkey's; the account's
+            # password sessions elsewhere stop working (signed_in).
+            self.app.sessions.upgrade(self.cookie_value(SESSION_COOKIE))
+            self.send(204, headers={"Set-Cookie": PASSKEY_DEVICE})
+            return
+        if path == "/passkey/remove":
+            self.app.passkeys.remove(user, fields.get("id", ""))
+            self.redirect(self.back())
+            return
+        self.send_message(400, "Bad request.")
+
+    def passkey_signin(self, fields: dict[str, str], address: str) -> None:
+        """Sign in with a passkey: its signature of our challenge, by a key we keep."""
+        if self.app.sessions.locked_out(address):
+            self.send(429)
+            return
+        rp_id, origin = self.site()
+        key = self.app.passkeys.find(fields.get("id", ""))
+        try:
+            if not self.app.passkeys.take(fields.get("challenge", "")):
+                raise ValueError("no such challenge")
+            if key is None or key["rp"] != rp_id or key["user"] not in ALLOWED_USERS | VIEWERS:
+                raise ValueError("no such passkey")
+            check_signed(
+                unb64url(fields.get("clientData", "")),
+                unb64url(fields.get("authData", "")),
+                unb64url(fields.get("signature", "")),
+                fields["challenge"],
+                origin,
+                rp_id,
+                (int(key["x"], 16), int(key["y"], 16)),
+            )
+        except ValueError:
+            self.app.sessions.record_failure(address)
+            self.send(401)
+            return
+        self.app.sessions.end(self.cookie_value(SESSION_COOKIE))  # the locked one, if any
+        token = self.app.sessions.create(key["user"], "passkey")
+        cookie = (
+            f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Lax; "
+            f"Max-Age={SESSION_SECONDS}"
+        )
+        self.send(204, headers={"Set-Cookie": [cookie, PASSKEY_DEVICE]})
+
+
+# This device signs in with a passkey (layout's PASSKEY_COOKIE), for a year.
+PASSKEY_DEVICE = f"{PASSKEY_COOKIE}=1; Path=/; Secure; SameSite=Lax; Max-Age=31536000"
 
 
 def plain_http_redirect(connection: socket.socket) -> None:

@@ -4,7 +4,7 @@
   // high over it now and then.
   var hell = 0;
   function drawHellSky(seconds) {
-    var want = biomeAt(odometer + cols * 0.5, 1) === 'underworld' ? 1 : 0;
+    var want = has(biomeAt(odometer + cols * 0.5, 1), 'hellSky') ? 1 : 0;
     hell += (want - hell) * Math.min(1, seconds * 0.25);
     if (hell < 0.01) {
       return;
@@ -32,7 +32,7 @@
     return RT - 26;
   }
   function cartsRunAt(at, rate) {
-    return biomeAt(at, rate) === 'underworld' && Math.floor(at / 400) % 3 !== 2;
+    return has(biomeAt(at, rate), 'carts') && Math.floor(at / 400) % 3 !== 2;
   }
   // The trestle's height at `at`. The gaps' ends are found from their pattern; the
   // underworld's own ends are found in steps then narrowed, so the slope is smooth and the
@@ -41,13 +41,13 @@
     var pos = ((at % 1200) + 1200) % 1200, edge = Math.min(CART_RAMP, pos, 800 - pos);
     [-1, 1].forEach(function (way) {
       for (var d = 10; d < edge; d += 10) {
-        if (biomeAt(at + way * d, rate) === 'underworld') {
+        if (has(biomeAt(at + way * d, rate), 'carts')) {
           continue;
         }
         var lo = d - 10, hi = d;
         for (var n = 0; n < 5; n += 1) {
           var mid = (lo + hi) / 2;
-          if (biomeAt(at + way * mid, rate) === 'underworld') {
+          if (has(biomeAt(at + way * mid, rate), 'carts')) {
             lo = mid;
           } else {
             hi = mid;
@@ -153,7 +153,7 @@
   // once we've left the underworld.
   var spirits = [], spiritDue = 4, SPIRITS = 3, SPIRIT_EDGE = 30;
   function drawSpirits(time, seconds) {
-    var here = biomeAt(odometer + cols * 0.5, 1) === 'underworld', t = time / 1000;
+    var here = has(biomeAt(odometer + cols * 0.5, 1), 'spirits'), t = time / 1000;
     if (here && (spiritDue -= seconds) <= 0 && spirits.length < SPIRITS) {
       spirits.push(newSpirit());
       spiritDue = 10 + 20 * Math.random();

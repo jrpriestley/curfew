@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from curfew.config import MORNING
 from curfew.devices import KIND_LABELS, device_kind, maker_text
 from curfew.leases import Lease, is_private
+from curfew.policy import PARENT_PAUSES
 from curfew.schedules import (
     BONUS_CHOICES,
     PAUSE_CHOICES,
@@ -14,6 +15,7 @@ from curfew.schedules import (
     bonus_live,
     bonus_window,
     can_give_bonus,
+    is_lifted,
     is_paused,
     next_change_parts,
     profile_block_reason,
@@ -163,7 +165,9 @@ def profile_state_html(profile: dict, now: dt.datetime) -> str:
     """Return the profile's current effect plus any timed override."""
     reason = profile_block_reason(profile, now)
     label = STATUS_LABELS[reason] if reason else STATUS_LABELS["allowed"]
-    if profile.get("paused"):
+    if is_lifted(profile, now):
+        label += f' <span class="muted">resumed until {until_clock(profile, "lift_until")}</span>'
+    elif profile.get("paused"):
         label += ' <span class="muted">until resumed</span>'
     elif until_active(profile, "pause_until", now):
         label += f' <span class="muted">until {until_clock(profile, "pause_until")}</span>'
@@ -208,20 +212,26 @@ def choice_form(fields: dict[str, str], choices: dict[str, str], label: str, css
     )
 
 
-def override_controls(profile_id: str, profile: dict, now: dt.datetime) -> str:
+def override_controls(
+    profile_id: str, profile: dict, now: dt.datetime, parent: bool = False
+) -> str:
     """Return the buttons that fit the profile's state right now.
 
     Paused: Resume. Otherwise Pause, with how long in its menu (until resumed, or a
     while); then, with bonus time running or to come, More bonus and Revoke bonus; else, while a
-    schedule blocks or will within a day, Bonus time.
+    schedule blocks or will within a day, Bonus time. A ``parent``'s are an hour at most:
+    their Resume lifts the pause for an hour, their Pause is for an hour or less; the admin
+    sees Resume beside a lifted pause too, to end it for good.
     """
     if is_paused(profile, now):
-        resume = profile_form(profile_id, "resume", "Resume", "unblock")
+        label = f"Resume for {PARENT_PAUSES['60']}" if parent else "Resume"
+        resume = profile_form(profile_id, "resume", label, "unblock")
         return f'<span class="controls">{resume}</span>'
     fields = {"id": profile_id}
-    controls = [
-        choice_form({**fields, "action": "pause_for"}, PAUSE_FOR_CHOICES, "Pause", "block"),
-    ]
+    pauses = PARENT_PAUSES if parent else PAUSE_FOR_CHOICES
+    controls = [choice_form({**fields, "action": "pause_for"}, pauses, "Pause", "block")]
+    if is_lifted(profile, now) and not parent:
+        controls.append(profile_form(profile_id, "resume", "Resume", "unblock"))
     if bonus_due(profile, now):
         controls.append(
             choice_form({**fields, "action": "bonus"}, BONUS_CHOICES, "More bonus", "unblock")
@@ -234,18 +244,17 @@ def override_controls(profile_id: str, profile: dict, now: dt.datetime) -> str:
     return f'<span class="controls">{"".join(controls)}</span>'
 
 
-def pause_all_controls(state: dict, now: dt.datetime) -> str:
-    """Return the Pause all / Resume all controls for the Profiles panel."""
+def pause_all_controls(state: dict, now: dt.datetime, parent: bool = False) -> str:
+    """Return the Pause all / Resume all controls for the Profiles panel (a ``parent``'s
+    an hour at most, as override_controls)."""
     profiles = state["profiles"].values()
     controls = []
     if any(is_paused(profile, now) for profile in profiles):
-        controls.append(
-            post_form("/profile", {"action": "resume_all"}, submit("Resume all", "unblock"))
-        )
+        label = f"Resume all for {PARENT_PAUSES['60']}" if parent else "Resume all"
+        controls.append(post_form("/profile", {"action": "resume_all"}, submit(label, "unblock")))
     if not all(is_paused(profile, now) for profile in profiles):
-        controls.append(
-            choice_form({"action": "pause_all"}, PAUSE_FOR_CHOICES, "Pause all", "block")
-        )
+        pauses = PARENT_PAUSES if parent else PAUSE_FOR_CHOICES
+        controls.append(choice_form({"action": "pause_all"}, pauses, "Pause all", "block"))
     return f'<div class="all-controls">{"".join(controls)}</div>'
 
 

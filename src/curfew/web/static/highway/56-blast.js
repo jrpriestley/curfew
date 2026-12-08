@@ -16,23 +16,23 @@
   function warmingRuins() {
     return warmSpan === spanAt(odometer) && !boomed[warmSpan];
   }
-  function ruinJobs() {
+  function ruinJobs(into) {
     var jobs = [];
     SLOTS.forEach(function (slot) {
       [0, 1].forEach(function (variant) {
-        jobs.push(function (fresh, now) { tileOf('aftermath', slot, variant, fresh, now); });
+        jobs.push(function (fresh, now) { tileOf(into, slot, variant, fresh, now); });
       });
     });
     return jobs;
   }
   function warmRuins(n) {
-    var due = spanBiome(n) === 'atomic' && !boomed[n] && odometer % SPAN > BLAST * SPAN - WARM_LEAD;
+    var due = has(spanBiome(n), 'blast') && !boomed[n] && odometer % SPAN > BLAST * SPAN - WARM_LEAD;
     if (!due) {
       return;
     }
     if (warmSpan !== n) {
       warmSpan = n;
-      warmJobs = ruinJobs();
+      warmJobs = ruinJobs(has(spanBiome(n), 'blast').into);
       warmDone = 0;
     }
     var now = Date.now(), touch = {budget: 0};
@@ -47,7 +47,7 @@
   function watchBlast(time) {
     frameTime = time;
     var n = spanAt(odometer);
-    var due = spanBiome(n) === 'atomic' && (!blast || blast.span !== n) && !boomed[n] && odometer % SPAN > BLAST * SPAN;
+    var due = has(spanBiome(n), 'blast') && (!blast || blast.span !== n) && !boomed[n] && odometer % SPAN > BLAST * SPAN;
     if (due) {
       blast = {span: n, t0: time, boom: null, at: bombsFor(n)};
     }

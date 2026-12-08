@@ -13,7 +13,7 @@ wheels = [
 
 [[package]]
 name = "curfew"
-version = "1.137.1"
+version = "1.146.9"
 source = { editable = "." }
 
 [package.dev-dependencies]

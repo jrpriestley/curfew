@@ -16,6 +16,7 @@ from curfew.web.components import (
     countdown,
     data_table,
     device_cell,
+    fold,
     format_bytes,
     format_seen,
     override_controls,
@@ -31,8 +32,13 @@ from curfew.web.layout import chrome, page
 from curfew.web.sky import sky_phase
 
 
-def render_profile_cards(state: dict, now: dt.datetime, today: dict[str, tuple[int, int]]) -> str:
-    """Return the Profiles section: a card per profile, Pause all, and a create card."""
+def render_profile_cards(
+    state: dict, now: dt.datetime, today: dict[str, tuple[int, int]], parent: bool = False
+) -> str:
+    """Return the Profiles section: a card per profile, Pause all, and a create card.
+
+    A ``parent``'s cards have their (hour at most) controls, no link to the profile's page
+    and no create card."""
     cards = []
     profiles = sorted(state["profiles"].items(), key=lambda item: item[1]["name"].lower())
     for profile_id, profile in profiles:
@@ -47,31 +53,35 @@ def render_profile_cards(state: dict, now: dt.datetime, today: dict[str, tuple[i
             else '<p class="next-line"><small>No schedule</small></p>'
         )
         strip = day_strip_svg(profile, now) if profile.get("schedules") else ""
+        name = html.escape(profile["name"])
+        title = name if parent else f'<a href="/profile?id={profile_id}">{name}</a>'
         cards.append(
             f'<article class="card profile-card" aria-labelledby="p-{profile_id}" '
             f'data-key="p-{profile_id}">'
-            f'<div class="card-head"><h3 id="p-{profile_id}"><a href="/profile?id={profile_id}">'
-            f"{html.escape(profile['name'])}</a></h3>{profile_state_html(profile, now)}</div>"
+            f'<div class="card-head"><h3 id="p-{profile_id}">{title}</h3>'
+            f"{profile_state_html(profile, now)}</div>"
             f"{next_line}{strip}"
             '<dl class="facts">'
             f"<div><dt>Devices</dt><dd>{len(members)}</dd></div>"
             f"<div><dt>Today</dt><dd>{format_bytes(used) if used else '—'}</dd></div>"
             f"<div><dt>Sites blocked</dt><dd>{sites}</dd></div></dl>"
-            f'<div class="card-actions">{override_controls(profile_id, profile, now)}</div>'
+            '<div class="card-actions">'
+            f"{override_controls(profile_id, profile, now, parent)}</div>"
             "</article>"
         )
-    cards.append(
-        '<article class="card profile-card new-card" aria-label="New profile">'
-        '<p class="muted">Create a profile</p>'
-        + post_form(
-            "/profile",
-            {"action": "create"},
-            f'<input type="text" name="name" maxlength="{MAX_NAME}" required '
-            'aria-label="Profile name" placeholder="Name, e.g. TVs">' + submit("Create"),
+    if not parent:
+        cards.append(
+            '<article class="card profile-card new-card" aria-label="New profile">'
+            '<p class="muted">Create a profile</p>'
+            + post_form(
+                "/profile",
+                {"action": "create"},
+                f'<input type="text" name="name" maxlength="{MAX_NAME}" required '
+                'aria-label="Profile name" placeholder="Name, e.g. TVs">' + submit("Create"),
+            )
+            + "</article>"
         )
-        + "</article>"
-    )
-    head_controls = pause_all_controls(state, now) if profiles else ""
+    head_controls = pause_all_controls(state, now, parent) if profiles else ""
     return (
         '<section aria-labelledby="profiles-title"><div class="section-head">'
         f'<h2 id="profiles-title">Profiles</h2>{head_controls}</div>'
@@ -177,15 +187,33 @@ def render_home(
     active: bool,
     now: dt.datetime,
     traffic: sqlite3.Connection | None = None,
-    viewer: bool = False,
+    role: str = "admin",
+    folds: dict[str, bool] | None = None,
+    passkeys: list[dict] | None = None,
 ) -> str:
-    """Return Home: tiles, waiting devices, profiles, the live view and today's chart.
+    """Return Home: options, tiles, waiting devices, profiles, the live view, today's chart.
 
-    A read-only account (``viewer``) gets the figures only: the tiles (not links), the
-    live view and today's chart; nothing to change and no way to the other pages.
+    A read-only account (``role`` viewer) gets the figures only: the tiles (not links), the
+    live view and today's chart; nothing to change and no way to the other pages. A parent
+    gets those, their Options, and the profiles with what they may do (pause and resume, an
+    hour at most); no new devices, no other pages.
     """
     today = usage_totals(traffic, local_midnight(now))
-    if viewer:
+    if role == "parent":
+        body = (
+            '<h1 class="sr-only">Home</h1>'
+            f"{render_options(passkeys or [], folds or {})}"
+            f"{render_tiles(state, leases, now, today, links=False)}"
+            f"{render_profile_cards(state, now.astimezone(), today, parent=True)}"
+            f"{render_live_panel()}"
+            f"{render_usage_panel(traffic, now, links=False)}"
+        )
+        return page(
+            f"{APP_NAME} · homehub",
+            chrome("home", body, sky_phase(state, now), viewer=True),
+            script=True,
+        )
+    if role == "viewer":
         body = (
             '<h1 class="sr-only">Home</h1>'
             f"{render_tiles(state, leases, now, today, links=False)}"
@@ -200,6 +228,7 @@ def render_home(
     pending = pending_macs(state, leases, conf_names, now)
     body = (
         f'{router_notice(active)}<h1 class="sr-only">Home</h1>'
+        f"{render_options(passkeys or [], folds or {})}"
         f"{render_tiles(state, leases, now, today)}"
         f"{render_unknown_queue(state, leases, conf_names, pending, now)}"
         f"{render_profile_cards(state, now.astimezone(), today)}"
@@ -207,6 +236,34 @@ def render_home(
         f"{render_usage_panel(traffic, now)}"
     )
     return page(f"{APP_NAME} · homehub", chrome("home", body, sky_phase(state, now)), script=True)
+
+
+def render_options(keys: list[dict], folds: dict[str, bool]) -> str:
+    """Return Options, the account's own settings, at the top and shut unless left open
+    (as on Devices):
+    for now its passkeys, each with Remove, and Add (app.js shows it where the browser has
+    passkeys)."""
+    rows = "".join(
+        f'<li><span>{html.escape(key["name"])}</span> <span class="muted">added '
+        f"{dt.datetime.fromtimestamp(key['added']).strftime('%-d %b %Y')}</span>"
+        + post_form("/passkey/remove", {"id": key["id"]}, submit("Remove", "ghost"))
+        + "</li>"
+        for key in keys
+    )
+    count = f"{len(keys)} passkey{'' if len(keys) == 1 else 's'}" if keys else "no passkeys"
+    return fold(
+        "account",
+        "Options",
+        '<div class="options"><h3>Passkeys</h3><p class="muted">Sign in with Face ID or Touch '
+        "ID instead of your password. Signed in with one, curfew locks after 5 minutes away "
+        "and asks for it again.</p>"
+        + (f'<ul class="passkey-list">{rows}</ul>' if rows else "")
+        + '<button type="button" data-passkey-add hidden>Add a passkey</button>'
+        '<p class="passkey-note muted" role="status"></p></div>',
+        folds,
+        default_open=False,
+        aside=f'<span class="fold-note">{count}</span>',
+    )
 
 
 def render_usage_panel(

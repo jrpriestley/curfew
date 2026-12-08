@@ -17,85 +17,70 @@
     {key: 'nearer', from: 70, to: 0, rate: 0.4, haze: 0.1, fine: 3.5},
     {key: 'side', from: 36, to: 0, rate: 0.62, haze: 0, fine: 4},
   ];
-  var BIOMES = {
-    country: {far: 'mountains', mid: 'ridges', band: 'fields', hills: 'downs', near: 'woods', nearer: 'copse', side: 'hedge',
-      fore: 'tufts', rail: 'rail', lamps: false, verge: 'grass', clouds: 1},
-    city: {far: 'skyline', mid: 'skyline', band: 'sprawl', hills: 'towers', near: 'towers', nearer: 'blocks', side: 'shops',
-      fore: 'bollards', rail: 'barrier', lamps: true, verge: 'pavement', clouds: 0.8},
-    desert: {far: 'mesas', mid: 'dunes', band: 'sands', hills: 'buttes', near: 'dunes', nearer: 'rocks', side: 'cacti',
-      fore: 'scrub', rail: 'posts', lamps: false, verge: 'sandDark', clouds: 0.2},
-    coast: {far: 'islands', mid: 'none', band: 'sea', hills: 'headlands', near: 'none', nearer: 'lighthouse', side: 'clifftop',
-      fore: 'stones', rail: 'rail', lamps: false, verge: 'grass', clouds: 1.2},
-    wasteland: {far: 'mesas', mid: 'dunes', band: 'wastes', hills: 'deadTowers', near: 'ruins', nearer: 'wrecks', side: 'junk',
-      fore: 'debris', rail: 'broken', lamps: false, verge: 'dustDark', clouds: 0.35},
-    future: {far: 'skyline', mid: 'skyline', band: 'grid', hills: 'domes', near: 'monorail', nearer: 'pods', side: 'planters',
-      fore: 'markers', rail: 'glow', lamps: 'slim', verge: 'plaza', clouds: 0.6},
-    atomic: {far: 'none', mid: 'none', band: 'suburb', hills: 'googie', near: 'none', nearer: 'diner', side: 'picket',
-      fore: 'tufts', rail: 'rail', lamps: true, verge: 'grass', clouds: 0.8},
-    aftermath: {far: 'deadSky', mid: 'deadSky', band: 'wastes', hills: 'deadTowers', near: 'ruins', nearer: 'wrecks', side: 'junk',
-      fore: 'debris', rail: 'broken', lamps: false, verge: 'dustDark', clouds: 0.5},
-    warzone: {far: 'none', mid: 'none', band: 'scorched', hills: 'bunkers', near: 'none', nearer: 'none', side: 'sandbags',
-      fore: 'debris', rail: 'broken', lamps: false, verge: 'ash', clouds: 0.7},
-    underworld: {far: 'none', mid: 'none', band: 'lavaSea', hills: 'blockCliffs', near: 'none', nearer: 'blockRocks', side: 'blockWall',
-      fore: 'cinders', rail: 'posts', lamps: false, verge: 'hellDark', clouds: 0},
-    asteroids: {far: 'none', mid: 'none', band: 'scorched', hills: 'none', near: 'none', nearer: 'rocks', side: 'junk',
-      fore: 'debris', rail: 'broken', lamps: false, verge: 'ash', clouds: 0.5},
-    badlands: {far: 'mesas', mid: 'dunes', band: 'salt', hills: 'dunes', near: 'none', nearer: 'stalls', side: 'chainlink',
-      fore: 'scrub', rail: 'posts', lamps: false, verge: 'sandDark', clouds: 0.3},
+  // Every biome, by name: one file each (16-biome-*.js), a call of `biome` saying what it's
+  // made of. Everything else is shared: the kinds of scenery its layers are drawn with
+  // (20-kinds), and the parts (`parts`: guns, tanks, smoke columns, birds...) that look up
+  // whether the biome they're in has them (`has`) rather than which biome it is.
+  //   Layers (far, mid, band, hills, near, nearer, side: a kind of KINDS each; fore: of
+  //   FORE; rail; verge: a STUFF colour), lamps (true, 'slim' or false), clouds (how many).
+  //   tint: the sky's shift by day. sign: the words on its sign; signs: 'worn' (rusted),
+  //   'hologram', 'billboard' (its NOW sign), or plain. road: 'light' (the future's lines of
+  //   light and guide strips), 'neon' (pink and cyan dashes by night), or plain. worn: its
+  //   kerbs broken. ruin: nothing built stands beside it (a gap where they meet).
+  //   pieces: set pieces at shares of its span (tunnel {at, through: 'hill' or 'cliff'},
+  //   overpasses, tube, bridge, station, fires). skyline: its towers' style (RISES), skylineRuined: theirs once hit or bombed.
+  //   traffic: its fleet (FLEETS) or null for none; planes: 'airliners', 'drones' or null.
+  //   rough: how broken its road (0 to 1); dust: how dusty our car gets (0 to 1).
+  //   sound: what's heard there ('war', 'front'). weight: how often it comes, against the
+  //   others (0 never, as the aftermath, which only the atomic city's bombs make). tour:
+  //   false to leave it out of the biome keys' round. glitchAlt: what the glitch may flip to.
+  var BIOMES = {};
+  var BIOME_DEFAULTS = {
+    lamps: false, clouds: 1, tint: [0, 0, 0], signs: 'plain', road: 'plain', worn: false, ruin: false, pieces: {},
+    skyline: null, skylineRuined: null, traffic: 'everyday', planes: 'airliners', rough: 0, dust: 0, sound: null,
+    weight: 1, tour: true, glitchAlt: false, parts: {},
   };
-  // The road runs through ORDER in turn, from a random start, SPAN units each. Some spans
-  // are swapped for a rarer biome that grows out of the one before it:
-  //   after the desert: the wasteland (WASTE) or the badlands (BADLANDS), instead of the coast;
-  //   after the city: the future (FUTURE) or the atomic city (ATOMIC), instead of the desert;
-  //   after the coast: the warzone (WAR) or the asteroid field (ASTEROIDS), instead of the country;
-  //   after the country: the underworld (UNDER), instead of the city.
-  // Only after its parent, whose land is still going off as it comes on. The atomic city
-  // turns to `aftermath` when the bombs fall, BLAST of the way along.
-  var ORDER = ['country', 'city', 'desert', 'coast'], start = Math.floor(Math.random() * ORDER.length);
-  var WASTE = 0.3, BADLANDS = 0.3, FUTURE = 0.3, ATOMIC = 0.3, BLAST = 0.42, WAR = 0.3, ASTEROIDS = 0.3, UNDER = 0.3;
-  var luck = Math.floor(Math.random() * 1e6), spanOf = {};
+  function biome(name, def) {
+    BIOMES[name] = Object.assign({name: name}, BIOME_DEFAULTS, def);
+  }
+  // The biome's part of that name (its settings, or true), or undefined if it hasn't it.
+  function has(name, part) {
+    return BIOMES[name].parts[part];
+  }
+  // The biome whose bombs make this one, or itself.
+  function homeOf(name) {
+    var home = Object.keys(BIOMES).filter(function (b) { return has(b, 'blast') && has(b, 'blast').into === name; })[0];
+    return home || name;
+  }
+  // Each span of the road (SPAN units) is a biome drawn by its weight, never the one before
+  // again. The atomic city turns to its `blast.into` (the aftermath) when the bombs fall,
+  // BLAST of the way along.
+  var BLAST = 0.42;
+  var luck = Math.floor(Math.random() * 1e6) + Math.floor(Math.random() * 1e6) * 1e6, spanOf = {};
   function spanBiome(n) {
     if (!spanOf[n]) {
-      spanOf[n] = pickBiome(n);
+      spanOf[n] = pickBiome(n, n > 0 ? spanBiome(n - 1) : null);
     }
     return spanOf[n];
   }
-  function pickBiome(n) {
-    var before = n > 0 ? ORDER[(start + n - 1) % ORDER.length] : null;
-    function chance(name) {
-      return flow.hash(name + luck + '|' + n);
-    }
-    if (before === 'desert') {
-      var desert = chance('waste');
-      if (desert < WASTE) {
-        return 'wasteland';
-      }
-      if (desert < WASTE + BADLANDS) {
-        return 'badlands';
-      }
-    }
-    if (before === 'city') {
-      var city = chance('future');
-      if (city < FUTURE) {
-        return 'future';
-      }
-      if (city < FUTURE + ATOMIC) {
-        return 'atomic';
+  // 0 to 1 for span n, evenly spread. flow.hash runs too alike over neighbouring keys: by it
+  // the first and last biome came half as often as the rest.
+  function mixed(n) {
+    var h = Math.imul((n ^ (luck % 2147483647)) | 0, 0x9e3779b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function pickBiome(n, before) {
+    var names = Object.keys(BIOMES).sort().filter(function (b) { return BIOMES[b].weight > 0 && b !== before; });
+    var total = names.reduce(function (sum, b) { return sum + BIOMES[b].weight; }, 0);
+    var pick = mixed(n) * total;
+    for (var i = 0; i < names.length - 1; i += 1) {
+      if ((pick -= BIOMES[names[i]].weight) < 0) {
+        return names[i];
       }
     }
-    if (before === 'coast') {
-      var coast = chance('war');
-      if (coast < WAR) {
-        return 'warzone';
-      }
-      if (coast < WAR + ASTEROIDS) {
-        return 'asteroids';
-      }
-    }
-    if (before === 'country' && chance('under') < UNDER) {
-      return 'underworld';
-    }
-    return ORDER[(start + n) % ORDER.length];
+    return names[names.length - 1];
   }
   // The span a piece of a layer at `at` is of. Every layer changes over at the same place,
   // passing mid-screen as the road's does, so the layers there are always of one biome.
@@ -108,7 +93,7 @@
   }
   function spanNow(n) {
     var biome = spanBiome(n);
-    return biome === 'atomic' && boomed[n] ? 'aftermath' : biome;
+    return has(biome, 'blast') && boomed[n] ? has(biome, 'blast').into : biome;
   }
   function biomeAt(at, rate) {
     return spanNow(spanOver(at, rate));

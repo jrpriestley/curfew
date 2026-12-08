@@ -3,7 +3,7 @@
 import json
 import urllib.parse
 
-from helpers import MEMBER, NOW, lease, make_state, text
+from helpers import KIDS, MEMBER, NOW, lease, make_state, text
 
 from curfew import __version__, frames, traffic
 from curfew.state import save_state
@@ -12,6 +12,7 @@ from curfew.web import auth, layout
 from curfew.web import server as web_server
 from curfew.web.pages.flow import (
     FLOW_COOKIE,
+    HOLD_COOKIE,
     SAVER_COOKIE,
     SOUND_COOKIE,
     TV_FLOW,
@@ -168,6 +169,19 @@ def test_the_screensaver_sound_is_off_unless_chosen(
         assert f'data-sound="{now}"' in body
     _response, body = request("GET", TV_SETTINGS, signed_in=False, cookie=tv)
     assert "Screensaver sound" in body and "all but the engine" in body
+
+
+def test_tv_settings_hold_highways_biome(server, monkeypatch, tmp_path, sandbox) -> None:
+    """Changing by default; Held is kept on the TV and tells the screensaver."""
+    _app, request = server
+    tv = tv_signed_in(monkeypatch, tmp_path, sandbox)
+    assert 'data-hold="off"' in request("GET", TV_FLOW, signed_in=False, cookie=tv)[1]
+    response, _ = request("POST", TV_SETTINGS, "hold=on", signed_in=False, cookie=tv)
+    assert f"{HOLD_COOKIE}=on; Path=/tv;" in response.getheader("Set-Cookie")
+    body = request("GET", TV_FLOW, signed_in=False, cookie=f"{tv}; {HOLD_COOKIE}=on")[1]
+    assert 'data-hold="on"' in body
+    assert "Highway biome" in request("GET", TV_SETTINGS, signed_in=False, cookie=tv)[1]
+    assert request("POST", TV_SETTINGS, "hold=maybe", signed_in=False, cookie=tv)[0].status == 403
     _response, body = request("GET", TV_FLOW, signed_in=False, cookie=tv)
     assert "<b>▲▼</b> sound" in body
 
@@ -352,3 +366,41 @@ def test_the_screensaver_reports_its_frames(server, monkeypatch, tmp_path, sandb
     assert request("POST", TV_FRAMES, body, signed_in=False)[0].status == 401
     garbled = request("POST", TV_FRAMES, "report=nonsense", signed_in=False, cookie=tv)
     assert garbled[0].status == 400
+
+
+def test_a_parent_pauses_and_resumes_from_home_only(
+    server, monkeypatch, tmp_path, sandbox
+) -> None:
+    """A parent's Home has the profiles with their (an hour at most) controls, and their
+    Options; every other page sends them Home, and the server refuses what they can't do."""
+    app, request = server
+    tv_signed_in(monkeypatch, tmp_path, sandbox)
+    monkeypatch.setattr(traffic, "recent_lan_counters_read", lambda: (1, {}))
+    monkeypatch.setattr(web_server, "PARENTS", frozenset({"al"}))
+    save_state(make_state({}, KIDS))
+    app.state = make_state({}, KIDS)
+    parent = f"{web_server.SESSION_COOKIE}={app.sessions.create('al')}"
+    response, body = request("GET", "/", signed_in=False, cookie=parent)
+    assert response.status == 200 and 'action="/profile"' in body and 'data-fold="account"' in body
+    assert 'name="action" value="create"' not in body and 'href="/profile' not in body
+    assert '<nav class="primary"' not in body and 'action="/device"' not in body
+    for path in ("/devices", "/network", "/dhcp", "/profile?id=abcd1234", "/tv"):
+        response, _ = request("GET", path, signed_in=False, cookie=parent)
+        assert (response.status, response.getheader("Location")) == (303, "/"), path
+    for path, fields in (
+        ("/device", f"mac={MEMBER}&action=block"),
+        ("/settings", "block_unknown=off"),
+        ("/profile", f"id=abcd1234&action=set_profile&mac={MEMBER}"),
+        ("/profile", "id=abcd1234&action=pause_for&minutes=indefinite"),
+    ):
+        response, _ = request("POST", path, fields, signed_in=False, cookie=parent)
+        assert response.status == 403, fields
+    request("POST", "/profile", "id=abcd1234&action=pause")  # the admin's
+    response, _ = request(
+        "POST", "/profile", "id=abcd1234&action=resume", signed_in=False, cookie=parent
+    )
+    assert response.status == 303
+    profile = app.state["profiles"]["abcd1234"]
+    assert profile["paused"] and profile.get("lift_until")
+    token = app.undo.add("Resumed Kids", {"a": 1}, {"b": 2}, "al")
+    assert app.undo.take(token, "bo-web") is None and app.undo.take(token, "al")

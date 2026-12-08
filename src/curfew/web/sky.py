@@ -5,7 +5,7 @@ import html
 import math
 
 from curfew.config import LATITUDE, LONGITUDE
-from curfew.schedules import aware, local_now, schedule_active
+from curfew.schedules import aware, schedule_active
 
 SYNODIC_DAYS = 29.530588853  # mean new moon to new moon
 
@@ -148,21 +148,3 @@ def sky_phase(state: dict, now: dt.datetime) -> tuple[str, str]:
     )
     why = f"{phase.title()} at homehub ({local.strftime('%H:%M')})"
     return phase, why + (f" · curfew for {', '.join(curfews)}" if curfews else "")
-
-
-def sky_track(phase: str) -> str:
-    """Return the bar's sun (or, at night and in curfew, moon) on its track.
-
-    The track is the bar's empty middle, between the sections and the theme
-    switch, so the body never passes behind a control or off the bar. The
-    page script places it on its arc by the clock (the sun from dawn to
-    nightfall, sky_hours, the moon through the night). Decoration only.
-    """
-    body = "moon" if phase == "night" else "sun"
-    now = local_now()
-    up, _day, _dusk, down = sky_hours(now.date(), now.tzinfo)
-    return (
-        '<span class="sky-track" aria-hidden="true">'
-        f'<span class="sky-body sky-{body}" data-up="{up:.3f}" data-down="{down:.3f}"></span>'
-        "</span>"
-    )

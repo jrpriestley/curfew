@@ -406,6 +406,7 @@ def test_drop_downs_name_devices_and_offer_pools(server, quiet_service) -> None:
     app, request = server
     app.state["dhcp"] = dhcp.adopt(DHCPD_CONF).dhcp
     app.state["devices"][TV] = {"name": "Upstairs TV"}
+    app.state["devices"][LAPTOP] = {}  # saved, so listed whatever its lease's age
     save_state(app.state)
     _response, body = request("GET", "/dhcp")
     assert f"Upstairs TV · {TV}" in body and f"device · {LAPTOP}" in body

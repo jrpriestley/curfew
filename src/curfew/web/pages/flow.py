@@ -51,6 +51,9 @@ FLOW_COOKIE = "curfew_flow"
 # screen (a TV's Settings, else Controls), as the theme is.
 SOUND_CHOICES = {"off": "Off", "background": "Background", "full": "Full"}
 SOUND_COOKIE = "curfew_sound"
+# Highway's biome: changing as it goes, or held (the one showing; which is kept by the page).
+HOLD_CHOICES = {"off": "Changing", "on": "Held"}
+HOLD_COOKIE = "curfew_hold"
 ZEN_COOKIE = "curfew_zen"  # set by app.js: no words, the data slower
 
 
@@ -61,6 +64,7 @@ class ScreenPrefs(NamedTuple):
     saver: str = SAVER_DEFAULT
     flow: str = "space"
     sound: str = "off"
+    hold: str = "off"
 
 
 DEFAULT_PREFS = ScreenPrefs()
@@ -250,7 +254,7 @@ def render_flow(
         # calendar a panel under it.
         f'<div class="flow-top">{render_weather(weather)}'
         f'<p class="flow-look">{html.escape(FLOW_LOOKS[prefs.flow])}</p>'
-        '<p class="flow-hint"><span><b>OK</b> theme</span><span><b>☰</b> zen</span>'
+        '<p class="flow-hint"><span><b>OK</b> theme</span><span><b>☰</b> options</span>'
         '<span><b>▲▼</b> sound</span><span class="flow-hint-speed"><b>◀▶</b> speed</span>'
         '<span class="flow-hint-speed"><b>CH▲▼</b> biome</span></p>'
         "</div>"
@@ -261,6 +265,7 @@ def render_flow(
         + f' data-profiles="{html.escape(json.dumps(profiles))}"'
         + f' data-peak="{peak_rate(traffic, WAN_KEY, local_midnight(now)):.0f}"'
         + f' data-day="{local:%Y-%m-%d}" data-look="{prefs.flow}" data-sound="{prefs.sound}"'
+        + f' data-hold="{prefs.hold}"'
         + f' data-sun="{sun}"{place}'
         + f' data-weather="{html.escape(json.dumps(scene_weather(weather)))}"'
         + "></canvas>"

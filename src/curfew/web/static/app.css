@@ -486,6 +486,18 @@ button.info-btn { padding: 0 0.3rem; margin-left: 0.15rem; }
 .login input { display: block; width: 100%; margin-top: 0.3rem; font-size: 1rem;
   padding: 0.5rem 0.7rem; }
 .login .card button { width: 100%; height: auto; font-size: 1rem; padding: 0.55rem; }
+.login .passkey-signin { margin-top: 0.75rem; }  /* apart from Sign in, above it */
+/* On a device that signs in with a passkey (render_login's `first`): the passkey's button
+   first, the password folded under it. */
+.login .card > .passkey-signin:first-child, .login .card > .error + .passkey-signin { margin-top: 0; }
+.login .password-signin { margin-top: 1rem; }
+.login .password-signin > summary { display: block; cursor: pointer; text-align: center; color: var(--muted);
+  font-size: 0.9rem; list-style: none; }
+.login .password-signin > summary::-webkit-details-marker { display: none; }
+.login .password-signin > summary::marker { content: ""; }
+/* The form folded in it is laid out as the card's own, a field a line. */
+.login .password-signin > form { display: block; }
+.login .password-signin[open] > summary { margin-bottom: var(--space); }
 .login .theme-menu { width: max-content; margin: 1rem auto 0; }
 .login .theme-list { right: auto; left: 50%; transform: translateX(-50%); }
 .error { color: var(--danger); }
@@ -608,7 +620,6 @@ button.info-btn { padding: 0 0.3rem; margin-left: 0.15rem; }
   .topbar-tools { gap: 0.3rem; }
   .topbar-tools button { white-space: nowrap; }
   .switch-link .muted { display: none; }
-  .sky-track { min-width: 1rem; margin: 0 0.25rem; }
   .topbar .brand span { display: none; }  /* the moon logo stands in for the name */
 }
 /* Every day: the usage calendar (same ramp as the weekly rhythm). */
@@ -741,23 +752,9 @@ summary.hop-row::after { content: "▸"; grid-column: 5; justify-self: center;
 .cd-track { fill: none; stroke: var(--track); stroke-width: 3; }
 .cd-arc { fill: none; stroke: var(--curfew); stroke-width: 3; stroke-linecap: round;
   transition: stroke-dasharray 1s linear; }
-/* The top bar's sky: a sun (or moon) on its arc, placed by app.js, and stars
-   that come out at dusk. Behind the bar's contents, and faint. */
+/* The top bar's sky: stars that come out at dusk, behind the bar's contents,
+   and faint. */
 .sky-tip { overflow: hidden; }
-/* The sun's track: the bar's empty middle (between the sections and the
-   theme switch; between the brand and the switch on phones). The body's
-   --across and --height (0 to 1) come from app.js; its whole disc stays on
-   the track at every hour. */
-.sky-track { position: relative; flex: 1; align-self: stretch; min-width: 3rem;
-  margin: 0 0.5rem; pointer-events: none; }
-.sky-body { --size: 1.5rem; position: absolute; width: var(--size); height: var(--size);
-  border-radius: 50%; left: calc(var(--across, 0.5) * (100% - var(--size)));
-  top: calc(0.15rem + (1 - var(--height, 0.6)) * (100% - var(--size) - 0.3rem)); }
-.sky-sun { background: radial-gradient(circle, #fff6d0 0 28%, #ffd45e 42%, rgb(255 196 70 / 0) 70%); }
-.sky-dawn .sky-sun, .sky-dusk .sky-sun {
-  background: radial-gradient(circle, #ffe6c4 0 28%, #ff9a5a 42%, rgb(255 120 70 / 0) 70%); }
-.sky-moon { background: radial-gradient(circle, #f6f6f2 0 30%, rgb(220 225 255 / 40%) 42%,
-  rgb(220 225 255 / 0) 70%); }
 .sky-stars { position: absolute; inset: 0; opacity: 0; pointer-events: none;
   background-image:
     radial-gradient(1px 1px at 8% 30%, #fff 50%, transparent),
@@ -991,13 +988,25 @@ main.tv-flow { position: fixed; inset: 0; max-width: none; padding: 0; }
 .flow-rates.record strong { text-shadow: 0 0 1.2rem currentColor, 0 0 0.3rem currentColor; }
 /* The theme's name, in the head's middle: in as the screensaver starts (or the theme changes,
    which reloads it), out a few seconds later. */
+/* The TV's Options (Menu, flow.js's tvOptions; flow-, not tv-options, which is Settings' rows): at the right, over the scene; plain, no
+   blur behind it, as the TV draws it over every frame. Not faded in zen: it was asked for. */
+.flow-options { position: absolute; z-index: 4; top: 50%; right: 4vw; left: auto; bottom: auto;
+  transform: translateY(-50%); display: block; width: auto; height: auto; min-width: 20em; padding: 0.8em 0; border-radius: 14px; background: rgb(18 20 26 / 90%);
+  color: #f2f2ee; font-size: 1.15rem; box-shadow: 0 8px 32px rgb(0 0 0 / 40%); }
+.flow-options h2 { margin: 0 1.3em 0.5em; font-size: 0.8em; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: rgb(242 242 238 / 60%); }
+.flow-options-row { display: flex; justify-content: space-between; gap: 2.5em; padding: 0.55em 1.3em; }
+.flow-options-row.chosen { background: rgb(255 255 255 / 15%); box-shadow: inset 4px 0 0 #f2f2ee; }
+.flow-options-value { font-weight: 600; }
+.flow-options-row.chosen .flow-options-value::before { content: '‹  '; opacity: 0.6; }
+.flow-options-row.chosen .flow-options-value::after { content: '  ›'; opacity: 0.6; }
 .flow-look { grid-column: 2; margin: 0; font-weight: 600; color: var(--muted); opacity: 0;
   animation: flow-look 5.5s ease forwards; }
 @keyframes flow-look { 12% { opacity: 0.9; } 72% { opacity: 0.9; } 100% { opacity: 0; } }
-/* Zen: every word fades away (the canvas fades its own). */
+/* Zen: every word fades away (the canvas fades its own). The name's own fade is left be:
+   stopped in zen, it started over on leaving it, and the last name came back. */
 .flow-top, .flow-calendar, .flow-bar { transition: opacity 1.2s ease; }
-.zen :is(.flow-top, .flow-calendar, .flow-bar, .flow-look) {
-  opacity: 0 !important; animation: none; }
+.zen :is(.flow-top, .flow-calendar, .flow-bar, .flow-look) { opacity: 0 !important; }
 /* Changing theme: the scene (its names, its sky, stars, sun and moon) fades to black under
    one black veil, changes behind it, and fades in from black (flow.js); the words (the
    status bars, with the weather, and the calendar) stay over it. */
@@ -1065,3 +1074,10 @@ main.tv-flow { position: fixed; inset: 0; max-width: none; padding: 0; }
   .flow-history { display: none; }
   .flow-rates { grid-template-columns: auto; }
 }
+/* Options (Home): the account's passkeys, one a row, Remove at its end. */
+.options h3 { margin: 0.2rem 0 0.3rem; font-size: 1rem; }
+.passkey-list { list-style: none; margin: 0.5rem 0; padding: 0; }
+.passkey-list li { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0;
+  border-top: 1px solid var(--border); }
+.passkey-list form { margin-left: auto; }
+.options [data-passkey-add] { margin-top: 0.5rem; }

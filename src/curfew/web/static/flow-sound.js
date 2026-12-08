@@ -9,7 +9,7 @@
 // `level`: 'off', 'background' (all but our engine) or 'full'.
 window.flowSound = function (level) {
   var VOLUME = 0.55, EVERY = 0.07;
-  var ac = null, n = {}, last = 0, told = 0, want = level !== 'off', noise = null, nextWar = 0, shifted = {at: -9, up: true};
+  var ac = null, n = {}, last = 0, told = 0, want = level !== 'off', noise = null, nextWar = 0, nextFront = 0, shifted = {at: -9, up: true};
   var made = {}, sounding = 0, MOST_SOUNDING = 14, LOOP_RPM = 900, IDLE_RPM = 540, RED_RPM = 3100, PASS_NEAREST = 4.5, FALL_LANDS = 2.2, AT_EDGE = 0.45, PORTAL = 0.04;
   // The recordings have little of the bottom: a generated thump under each that should.
   var THUMPS = {blast: 0.5, impact: 0.55, cannon: 0.4};
@@ -111,6 +111,8 @@ window.flowSound = function (level) {
       n.soft = loop(buffer, n.softGain);
     } else if (name === 'engineLoad') {
       n.hard = loop(buffer, n.hardGain);
+    } else if (name === 'tank' && n.tank) {
+      tankRecording();
     }
   }
   function loop(buffer, out) {
@@ -143,6 +145,146 @@ window.flowSound = function (level) {
     hum.connect(n.passHum);
     n.passHum.connect(n.passPan);
     n.passOsc.start();
+  }
+  // A tank on the road (the battlefield's Challengers), made only once one comes. Most of it a
+  // recording (`made.tank`, flow-shots.js: a tank running close by, its tracks and engine,
+  // looped), quicker and higher the faster it goes, quieter standing; under it, and all of it
+  // should the recording not load, what's made here: its V12
+  // diesel, six firings a turn, a deep growl rising with speed (`engineNote`), rough with
+  // its knock (noise opened at each firing) and roaring under load; the turbo's whine over it;
+  // its tracks, a clank as each link meets the sprocket and the road (a pulse train at the
+  // links' own rate: single clanks walking, a hard clatter at speed), a clunk under that; the
+  // road wheels' squeal, loudest slow and slowing; the ground's rumble. All of it panned with
+  // where it is and brought up as it nears (`tank`).
+  var TANK_LINK_M = 0.163, TANK_IDLE = 750, TANK_REVS = 2300;
+  function buildTank() {
+    var t = {};
+    t.pan = panner();
+    t.pan.connect(n.bed);
+    t.out = ac.createGain();
+    t.out.gain.value = 0;
+    t.out.connect(t.pan);
+    var osc = function (type, freq) {
+      var o = ac.createOscillator();
+      o.type = type;
+      o.frequency.value = freq;
+      o.start();
+      return o;
+    };
+    // Pulses from a ramp: only its top through, so a short tick each cycle.
+    var pulses = function (freq, width) {
+      var curve = new Float32Array(256);
+      for (var i = 0; i < curve.length; i += 1) {
+        curve[i] = i / curve.length > 1 - width ? 1 : 0;
+      }
+      var shape = ac.createWaveShaper(), ramp = osc('sawtooth', freq);
+      shape.curve = curve;
+      ramp.connect(shape);
+      return {ramp: ramp, out: shape};
+    };
+    // Noise let through only on the pulses.
+    var gated = function (type, freq, q, pulse, into) {
+      var noisy = filteredNoise(type, freq, q), gate = ac.createGain();
+      noisy.gain.gain.value = 1;
+      gate.gain.value = 0;
+      pulse.out.connect(gate.gain);
+      noisy.gain.connect(gate);
+      gate.connect(into);
+      return gate;
+    };
+    // The engine: its firing note and the turn under it, darkened, with its knock.
+    t.engineTone = filter('lowpass', 420, 1.2);
+    t.engine = ac.createGain();
+    t.engine.gain.value = 0;
+    t.firing = osc('sawtooth', 75);
+    t.turn = osc('square', 12.5);
+    var under = ac.createGain();
+    under.gain.value = 0.5;
+    t.turn.connect(under);
+    under.connect(t.engineTone);
+    t.firing.connect(t.engineTone);
+    t.engineTone.connect(t.engine);
+    t.knock = pulses(75, 0.3);
+    t.knocking = ac.createGain();
+    t.knocking.gain.value = 0;
+    gated('bandpass', 900, 1.5, t.knock, t.knocking);
+    t.knocking.connect(t.engine);
+    t.engine.connect(t.out);
+    t.whine = ac.createGain();
+    t.whine.gain.value = 0;
+    t.turbo = osc('sine', 2600);
+    t.turbo.connect(t.whine);
+    t.whine.connect(t.out);
+    // The tracks.
+    t.links = pulses(1, 0.12);
+    t.clank = ac.createGain();
+    t.clank.gain.value = 0;
+    gated('bandpass', 2300, 2.5, t.links, t.clank);
+    gated('bandpass', 420, 1.2, t.links, t.clank);
+    t.clank.connect(t.out);
+    t.squeal = ac.createGain();
+    t.squeal.gain.value = 0;
+    t.wheel = osc('triangle', 1450);
+    var wobble = osc('sine', 5.5), wobbles = ac.createGain();
+    wobbles.gain.value = 35;
+    wobble.connect(wobbles);
+    wobbles.connect(t.wheel.frequency);
+    t.wheel.connect(t.squeal);
+    t.squeal.connect(t.out);
+    var rumble = filteredNoise('lowpass', 75, 0.9);
+    t.rumble = rumble.gain.gain;
+    rumble.gain.connect(t.out);
+    n.tank = t;
+    tankRecording();
+  }
+  function tankRecording() {
+    var t = n.tank;
+    if (t.recorded || !made.tank) {
+      return;
+    }
+    t.recordedGain = ac.createGain();
+    t.recordedGain.gain.value = 0;
+    t.recordedGain.connect(t.out);
+    t.recorded = loop(made.tank[0], t.recordedGain);
+  }
+  // `s.tank`: 0 (none) to 1 (beside us); `tankAt` -1 (behind) to 1 (ahead); `tankKmh`; `tankPull`
+  // -1 (stopping hard) to 1 (pulling away).
+  function tank(s) {
+    if (!s.tank && !n.tank) {
+      return;
+    }
+    if (!n.tank) {
+      buildTank();
+    }
+    var t = n.tank, kmh = s.tankKmh || 0, load = Math.max(0, s.tankPull || 0), slowing = Math.max(0, -(s.tankPull || 0));
+    // Its gears: the revs climb through each and drop at the change, six of them to 70 km/h.
+    var gear = Math.min(5, Math.floor(kmh / 12)), within = Math.min(1, (kmh - gear * 12) / 12);
+    var rpm = TANK_IDLE + (TANK_REVS - TANK_IDLE) * (kmh < 1 ? 0 : 0.35 + 0.6 * within) * (0.85 + 0.15 * load);
+    var fire = rpm / 60 * 6;
+    ease(t.firing.frequency, fire, 0.12);
+    ease(t.turn.frequency, rpm / 60, 0.12);
+    ease(t.knock.ramp.frequency, fire, 0.12);
+    ease(t.engineTone.frequency, 260 + 500 * load + 200 * (rpm - TANK_IDLE) / (TANK_REVS - TANK_IDLE), 0.15);
+    // With the recording, the made engine is only its weight under it, and the recording's
+    // own tracks stand for the made ones.
+    var recorded = Boolean(t.recorded), under = recorded ? 0.45 : 1;
+    if (recorded) {
+      ease(t.recorded.playbackRate, 0.7 + 0.45 * Math.min(1, kmh / 60) + 0.05 * load, 0.25);
+      ease(t.recordedGain.gain, kmh < 0.5 ? 0.35 : 0.8 + 0.3 * load, 0.25);
+    }
+    ease(t.engine.gain, (0.22 + 0.2 * load) * under, 0.15);
+    ease(t.knocking.gain, 0.5 + 0.6 * load, 0.15);
+    ease(t.turbo.frequency, 2400 + 1600 * (rpm - TANK_IDLE) / (TANK_REVS - TANK_IDLE), 0.3);
+    ease(t.whine.gain, (0.006 + 0.012 * load) * under * under, 0.3);
+    var links = kmh / 3.6 / TANK_LINK_M;
+    ease(t.links.ramp.frequency, Math.max(0.5, links), 0.1);
+    ease(t.clank.gain, kmh < 0.5 || recorded ? 0 : 0.22 + 0.12 * Math.min(1, kmh / 40), 0.1);
+    ease(t.squeal.gain, kmh < 0.5 ? 0 : 0.012 * (1 - Math.min(1, kmh / 40)) + 0.025 * slowing, 0.2);
+    ease(t.rumble, 0.25 + 0.6 * Math.min(1, kmh / 60), 0.2);
+    ease(t.out.gain, 0.5 * (s.tank || 0), 0.15);
+    if (t.pan.pan) {
+      ease(t.pan.pan, 0.75 * Math.max(-1, Math.min(1, s.tankAt || 0)), 0.1);
+    }
   }
   // Where we are: our own noise, and the weather outside, each through a gain of its own, so
   // a tunnel's mouth changes them in a moment whatever they're easing to. A tunnel's echo of
@@ -264,6 +406,7 @@ window.flowSound = function (level) {
     ease(n.outside.gain, 1 - 0.85 * s.tunnel, PORTAL);
     ease(n.echo.gain, 0.55 * s.tunnel, PORTAL);
     passing(s);
+    tank(s);
     ease(n.hiss, 0.22 * s.flash, 0.05);
     // The underworld's lava: a low roar, bubbling.
     ease(n.lava, 0.75 * (s.lava || 0), 0.8);
@@ -282,6 +425,7 @@ window.flowSound = function (level) {
     }
   }
   // Now and then: the lava bubbling; the warzone's guns far off and bolts nearer; the
+  // battlefield's guns and machine guns far off; the
   // glitch's crackle, the engine's pitch jumping.
   function events(s, t, dt) {
     if (s.lava > 0.3 && Math.random() < 3 * dt) {
@@ -295,6 +439,11 @@ window.flowSound = function (level) {
       } else {
         shot('bolt', 0.07 * s.war, 0, side);
       }
+    }
+    // The battlefield's: guns far off, and a machine gun's bursts.
+    if (s.front > 0.1 && t > nextFront) {
+      nextFront = t + 1 + Math.random() * 4 / s.front;
+      shot(Math.random() < 0.6 ? 'artillery' : 'rattle', (0.12 + 0.12 * Math.random()) * s.front, 0, Math.random() * 1.6 - 0.8);
     }
     if (s.glitch > 0 && Math.random() < s.glitch * 9 * dt) {
       burst(t, 400 + Math.random() * 5000, 0.08 + 0.2 * s.glitch, 0.03 + Math.random() * 0.1, 'bandpass', 3);

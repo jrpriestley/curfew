@@ -349,3 +349,48 @@ def test_the_pause_menus_until_resumed_is_an_open_pause() -> None:
     )
     profile = state["profiles"][profile_id]
     assert profile.get("paused") is True and not profile.get("pause_until")
+
+
+def test_a_parent_does_an_hour_at_most(monkeypatch) -> None:
+    """A parent's Resume lifts a pause for an hour, after which it's back; their pauses and
+    bonus time are an hour at most; anything lasting (a device moved, schedules) is refused."""
+    monkeypatch.setattr(policy, "local_now", lambda: FRI_2230_EST)
+    state = make_state({}, KIDS)
+    profile = state["profiles"]["abcd1234"]
+    fields = {"id": "abcd1234"}
+    policy.apply_profile_action(state, {**fields, "action": "pause"})
+    policy.apply_profile_action(state, {**fields, "action": "resume"}, parent=True)
+    assert profile["paused"] and schedules.is_lifted(profile, FRI_2230_EST)
+    assert schedules.profile_block_reason(profile, FRI_2230_EST) == "scheduled"  # not a bonus
+    later = FRI_2230_EST + dt.timedelta(minutes=61)
+    assert schedules.profile_block_reason(profile, later) == "paused"
+    assert schedules.next_change(profile, FRI_2230_EST) is None  # blocked either way
+    assert "resumed until 23:30" in components.profile_state_html(profile, FRI_2230_EST)
+    assert "Pause" in components.override_controls("abcd1234", profile, FRI_2230_EST, True)
+    assert "until resumed" not in components.override_controls(
+        "abcd1234", profile, FRI_2230_EST, True
+    )
+    policy.apply_profile_action(state, {**fields, "action": "resume"})  # the admin's, for good
+    assert not profile["paused"] and "lift_until" not in profile
+    for refused in (
+        {**fields, "action": "pause_for", "minutes": "indefinite"},
+        {**fields, "action": "pause_for", "minutes": "120"},
+        {"action": "pause_all", "minutes": "morning"},
+        {**fields, "action": "set_profile", "mac": MEMBER},
+        {**fields, "action": "remove_schedule", "sid": "s1"},
+        {"action": "create", "name": "Free"},
+    ):
+        try:
+            policy.apply_profile_action(state, refused, parent=True)
+        except PermissionError:
+            continue
+        raise AssertionError(refused)
+    policy.apply_profile_action(state, {**fields, "action": "bonus", "minutes": "60"}, parent=True)
+    try:
+        policy.apply_profile_action(
+            state, {**fields, "action": "bonus", "minutes": "15"}, parent=True
+        )
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("more than an hour of bonus time")

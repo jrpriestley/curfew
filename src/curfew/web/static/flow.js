@@ -952,15 +952,43 @@ function flowView(canvas) {
   canvas.switchLook = function (look) {
     throughBlack(function (main, name) { becomeLook(look, main, name); });
   };
-  // Highway's next biome by name, or (-1) the one before, for trying them out.
+  // Highway's next biome by name, or (-1) the one before, for trying them out; held, the
+  // one gone to is the one held.
   window.flowBiome = function (way) {
     if (!scene || !scene.toBiome || canvas.closest('main').classList.contains('switching')) {
       return;
     }
     throughBlack(function (main, name) {
       name.textContent = scene.toBiome(way);
+      keepHeld();
       replay(name);
     });
+  };
+  // Highway's biome held, or changing as it goes (Controls' Hold; a TV's Settings): kept as
+  // Settings keeps it (curfew_hold, as the page says: data-hold), and which one in
+  // flow-held-biome, so the screen comes back to it.
+  var HELD_KEY = 'flow-held-biome', holding = canvas.dataset.hold === 'on';
+  function keepHeld() {
+    var held = holding && scenes.highway ? scenes.highway.hold() : null;
+    try {
+      if (held) {
+        localStorage.setItem(HELD_KEY, held);
+      }
+    } catch (error) {
+      // This visit only.
+    }
+  }
+  window.flowHold = function (on) {
+    holding = on;
+    flowKeep('curfew_hold', on ? 'on' : 'off');
+    var held = scenes.highway ? scenes.highway.hold(on ? undefined : null) : null;
+    keepHeld();
+    var name = canvas.closest('main').querySelector('.flow-look');
+    if (name && tvApp && !optionsOpen) {
+      name.textContent = held ? 'Holding ' + held.charAt(0).toUpperCase() + held.slice(1) : 'Biomes changing';
+      replay(name);
+    }
+    return holding;
   };
   // The scene fades to black, `change` happens unseen, and it fades back.
   function throughBlack(change) {
@@ -2280,7 +2308,7 @@ function flowView(canvas) {
       sound.set(SOUND_LEVELS[Math.max(0, Math.min(SOUND_LEVELS.length - 1, SOUND_LEVELS.indexOf(sound.level) + way))]);
       flowKeep('curfew_sound', sound.level);
       var name = canvas.closest('main').querySelector('.flow-look');
-      if (name) {
+      if (name && !optionsOpen) {
         name.textContent = SOUND_NAMES[sound.level];
         replay(name);
       }
@@ -2305,8 +2333,8 @@ function flowView(canvas) {
       // This visit only.
     }
     var name = canvas.closest('main').querySelector('.flow-look');
-    // At a computer the Controls say it, over where this shows.
-    if (name && tvApp) {
+    // At a computer the Controls say it, over where this shows; on the TV, Options if open.
+    if (name && tvApp && !optionsOpen) {
       name.textContent = minSpeed ? 'Minimum ' + minSpeed + ' km/h' : 'No minimum speed';
       replay(name);
     }
@@ -2364,6 +2392,16 @@ function flowView(canvas) {
     lift = scene && scene.lift;
   }
   choose();
+  if (holding && scenes.highway) {
+    var heldBefore = null;
+    try {
+      heldBefore = localStorage.getItem(HELD_KEY);
+    } catch (error) {
+      // Whatever's first, then.
+    }
+    scenes.highway.hold(heldBefore || undefined);
+    keepHeld();
+  }
   startTempo(before);
   function changed() {
     if (scene && scene.changed) {
@@ -2392,6 +2430,115 @@ function flowView(canvas) {
     var now = new Date();
     clock.textContent = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
   }, 10000);
+
+  // ---------------------------------------------------------- the TV's Options --
+  // On the TV (its app), Menu opens Options at the screen's right, over the scene still
+  // running: Zen (chosen as it opens, so zen is Menu then OK), Theme, Highway's biome, its
+  // Hold and minimum speed, and Sound; what Controls has at a computer. Up and down choose,
+  // left and right change it, OK changes it too (on, or round); Menu closes it, as do
+  // OPTIONS seconds untouched, or any other key, which then does what it does. Back is the
+  // app's own: it leaves the screensaver as ever. Closed, the remote's shortcuts are as they
+  // were (app.js's flowKey), and the names they show (sound, speed, hold) show again; open,
+  // Options says them instead. Plain, no blur behind it: the TV draws it over every frame.
+  var optionsOpen = false;
+  function tvOptions() {
+    var OPTIONS = 8, panel = null, chosen = 0, closeAt = 0, shown = '';
+    var onHighway = function () { return current === 'highway' && scenes.highway; };
+    var biomeName = function () { return scenes.highway.title(); };
+    var rows = function () {
+      return [
+        {name: 'Zen', value: function () { return document.documentElement.classList.contains('zen') ? 'On' : 'Off'; },
+          change: function () { tvZenToggle(); }},
+        {name: 'Theme', value: function () { return LOOK_NAMES[current]; }, change: tvNextLook},
+        onHighway() ? {name: 'Biome', value: biomeName, change: window.flowBiome} : null,
+        onHighway() ? {name: 'Hold biome', value: function () { return holding ? 'Held' : 'Changing'; },
+          change: function () { window.flowHold(!holding); }} : null,
+        onHighway() ? {name: 'Minimum speed', value: function () { return minSpeed ? minSpeed + ' km/h' : 'None'; },
+          change: window.flowMinSpeed} : null,
+        // OK goes round the stages; left and right stop at the ends.
+        sound ? {name: 'Sound', value: function () { return SOUND_NAMES[sound.level].replace(' sound', ''); },
+          change: function (way, ok) {
+            window.flowSoundStep(ok && sound.level === 'full' ? -SOUND_LEVELS.length : way);
+          }} : null,
+      ].filter(Boolean);
+    };
+    // Drawn again only when something in it changed (the biome comes a moment after it's asked for).
+    var draw = function () {
+      var list = rows();
+      chosen = Math.max(0, Math.min(list.length - 1, chosen));
+      var now = list.map(function (row, n) { return (n === chosen ? '>' : '') + row.name + '=' + row.value(); }).join('|');
+      if (now === shown) {
+        return;
+      }
+      shown = now;
+      panel.textContent = '';
+      var title = document.createElement('h2');
+      title.textContent = 'Options';
+      panel.appendChild(title);
+      list.forEach(function (row, n) {
+        var line = document.createElement('div'), name = document.createElement('span'), value = document.createElement('span');
+        line.className = 'flow-options-row' + (n === chosen ? ' chosen' : '');
+        name.textContent = row.name;
+        value.className = 'flow-options-value';
+        value.textContent = row.value();
+        line.appendChild(name);
+        line.appendChild(value);
+        panel.appendChild(line);
+      });
+    };
+    var open = function (on) {
+      optionsOpen = on;
+      if (!on) {
+        if (panel) {
+          panel.remove();
+          panel = null;
+        }
+        return;
+      }
+      panel = document.createElement('div');
+      panel.className = 'flow-options';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-label', 'Options');
+      canvas.closest('main').appendChild(panel);
+      chosen = 0;
+      shown = '';
+      closeAt = Date.now() + OPTIONS * 1000;
+      draw();
+    };
+    setInterval(function () {
+      if (!panel) {
+        return;
+      }
+      if (Date.now() > closeAt) {
+        open(false);
+      } else {
+        draw();
+      }
+    }, 400);
+    window.flowOptions = {
+      toggle: function () { open(!panel); },
+      // A key while open: true if Options took it.
+      key: function (key) {
+        if (!panel) {
+          return false;
+        }
+        var list = rows();
+        closeAt = Date.now() + OPTIONS * 1000;
+        if (key === 'ArrowUp' || key === 'ArrowDown') {
+          chosen += key === 'ArrowDown' ? 1 : -1;
+        } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+          list[chosen].change(key === 'ArrowRight' ? 1 : -1, false);
+        } else if (key === 'Enter') {
+          list[chosen].change(1, true);
+        } else {
+          open(false);
+          return false;
+        }
+        draw();
+        return true;
+      },
+    };
+  }
 
   // ---------------------------------------------------------- the controls --
   // At a computer or a tablet (not the TV's app): the desk's sizes (flow-desk), and the
@@ -2475,9 +2622,24 @@ function flowView(canvas) {
     var biomeSteps = function () {
       var label = document.createElement('span');
       label.textContent = 'Biome';
-      return stepper(label, [['‹', 'Previous biome'], ['›', 'Next biome']], window.flowBiome);
+      var box = stepper(label, [['‹', 'Previous biome'], ['›', 'Next biome']], window.flowBiome);
+      // Hold: the biome showing stays (pressed), or they change again.
+      var hold = document.createElement('button');
+      var showHold = function () {
+        hold.textContent = holding ? 'Held' : 'Hold';
+        hold.setAttribute('aria-pressed', holding ? 'true' : 'false');
+      };
+      hold.tabIndex = -1;
+      hold.title = 'Hold this biome';
+      press(hold, function () {
+        window.flowHold(!holding);
+        showHold();
+      });
+      showHold();
+      box.appendChild(hold);
+      return box;
     };
-    [['Theme', tvNextLook], ['Zen', tvZen], sharp ? ['Detail', nextDetail] : null, sound ? ['Sound', nextSound] : null, ['Min', null], ['Biome', null], ['Back', tvBack]].forEach(function (one) {
+    [['Theme', tvNextLook], ['Zen', tvZenToggle], sharp ? ['Detail', nextDetail] : null, sound ? ['Sound', nextSound] : null, ['Min', null], ['Biome', null], ['Back', tvBack]].forEach(function (one) {
       if (!one) {
         return;
       }
@@ -2674,7 +2836,9 @@ function flowView(canvas) {
     }
   }
   // Started last, once every part's variables are set.
-  if (!tvApp) {
+  if (tvApp) {
+    tvOptions();
+  } else {
     deskControls(document.querySelector('.flow-hint'));
   }
   showFacts();

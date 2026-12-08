@@ -36,6 +36,10 @@ depends on one house's setup. See [Caveats](#caveats).
 - A block applies to a MAC *and* the addresses it holds, so a device behind a MAC-rewriting bridge
   is still caught. LAN traffic always flows.
 
+The Fire TV app is in [tv/](tv/): a small Kotlin WebView that shows the TV pages full screen,
+trusting the house's CA for that host only. Its build reads `tv/local.properties` (`sdk.dir`,
+`curfew.tvUrl`); `tv/app/src/main/res/raw/homehub_ca.crt` is a stand-in for your own CA.
+
 [docs/](docs/) has the specs the code is held to: architecture, policy and the web page.
 
 ```sh
@@ -53,7 +57,7 @@ It expects, and is shaped by:
   registries (`ieee-data`).
 - **Login-only system accounts** checked against `/etc/shadow`, and a private certificate authority.
 - **A particular mesh, modem and VPN tool** on its connection page.
-- The Fire TV app that shows the TV pages isn't included, nor are the router's own scripts.
+- The router's own scripts aren't included.
 
 Names, addresses, hardware addresses, the ISP and the place are replaced with made-up ones.
 

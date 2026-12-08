@@ -15,6 +15,11 @@ PAUSE_CHOICES = {"30": "30 min", "60": "1 hour", "120": "2 hours"}
 BONUS_CHOICES = {"15": "15 min", "30": "30 min", "60": "1 hour"}
 
 
+# A pause lifted for a while (a parent's Resume, the most a parent can do): when the lift
+# ends the pause is back, so a resume that shouldn't have happened ends by itself.
+LIFT_MINUTES = 60
+
+
 BONUS_AHEAD = dt.timedelta(hours=24)  # how soon a block must start to give bonus time ahead
 
 
@@ -54,9 +59,19 @@ def until_active(profile: dict, key: str, now: dt.datetime) -> bool:
     return bool(until) and dt.datetime.fromisoformat(until) > aware(now)
 
 
-def is_paused(profile: dict, now: dt.datetime) -> bool:
-    """Return True if the profile is paused, indefinitely or for a while."""
+def is_held(profile: dict, now: dt.datetime) -> bool:
+    """Return True if the profile is paused, indefinitely or for a while, lifted or not."""
     return bool(profile.get("paused")) or until_active(profile, "pause_until", now)
+
+
+def is_lifted(profile: dict, now: dt.datetime) -> bool:
+    """Return True while a pause is lifted for a while (``lift_until``)."""
+    return is_held(profile, now) and until_active(profile, "lift_until", now)
+
+
+def is_paused(profile: dict, now: dt.datetime) -> bool:
+    """Return True if the profile is paused right now: held, and not lifted."""
+    return is_held(profile, now) and not until_active(profile, "lift_until", now)
 
 
 def bonus_window(profile: dict) -> tuple[dt.datetime | None, dt.datetime] | None:
@@ -87,8 +102,8 @@ def bonus_due(profile: dict, now: dt.datetime) -> bool:
 def profile_block_reason(profile: dict, now: dt.datetime) -> str | None:
     """Return ``paused``, ``scheduled`` or None for a profile right now.
 
-    A pause (indefinite or timed) always blocks. Bonus time lifts schedules
-    within its window, but not a pause.
+    A pause (indefinite or timed) always blocks, unless lifted for a while. Bonus time
+    lifts schedules within its window, but not a pause.
     """
     if is_paused(profile, now):
         return "paused"
@@ -109,7 +124,7 @@ def next_change(profile: dict, now: dt.datetime, days_ahead: int = 8) -> dt.date
     """
     now = aware(now)
     candidates = []
-    for key in ("pause_until", "bonus_from", "bonus_until"):
+    for key in ("pause_until", "lift_until", "bonus_from", "bonus_until"):
         if until_active(profile, key, now):
             candidates.append(dt.datetime.fromisoformat(profile[key]))
     for offset in range(days_ahead):
@@ -271,13 +286,22 @@ def end_bonus(profile: dict) -> None:
 
 
 def apply_override(profile: dict, action: str, minutes: str, now: dt.datetime) -> None:
-    """Apply a pause, timed pause, bonus or their end to a profile in place.
+    """Apply a pause, timed pause, lift, bonus or their end to a profile in place.
+
+    Any pause or resume ends a lift: the lift was of the pause there was.
 
     Raises ValueError for a duration that isn't offered.
     """
     now = aware(now)
+    if action in {"pause", "pause_for", "resume"}:
+        profile.pop("lift_until", None)
     if action == "pause":
         profile["paused"] = True
+    elif action == "lift":
+        if not is_held(profile, now):
+            raise ValueError("That profile isn't paused.")
+        until = now + dt.timedelta(minutes=LIFT_MINUTES)
+        profile["lift_until"] = until.isoformat(timespec="seconds")
     elif action == "resume":
         profile["paused"] = False
         profile.pop("pause_until", None)

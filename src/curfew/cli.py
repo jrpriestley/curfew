@@ -29,6 +29,7 @@ Commands that change things need root (sudo), like the services that run them.
 
 import argparse
 import datetime as dt
+import os
 import subprocess
 import sys
 import time
@@ -348,6 +349,8 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("status", help="what's online, blocked and scheduled")
     tv = commands.add_parser("tv-link", help="the TV dashboard's link (read-only, no password)")
     tv.add_argument("--new", action="store_true", help="make a new link; the old one stops")
+    keys = commands.add_parser("passkeys", help="the page's passkeys (sudo); --reset one's")
+    keys.add_argument("--reset", metavar="ACCOUNT", help="remove the account's passkeys")
     listing = commands.add_parser("devices", help="list devices")
     listing.add_argument("--all", action="store_true", help="include long-gone devices")
     commands.add_parser("profiles", help="list profiles")
@@ -437,6 +440,28 @@ def tv_link(new: bool) -> str:
     return f"https://homehub:{BIND_ADDRESS[1]}/tv?key={key}"
 
 
+def passkeys(reset: str | None) -> str:
+    """List the page's passkeys, or remove an account's: the way back in when its phone is
+    lost, as once it has one its password alone doesn't sign in."""
+    from curfew.config import PASSKEYS_FILE
+    from curfew.web.auth import Passkeys  # the web stack, only when asked
+
+    if PASSKEYS_FILE.exists() and not os.access(PASSKEYS_FILE, os.R_OK | os.W_OK):
+        raise CommandError("passkeys: root's alone; use sudo")
+    kept = Passkeys(PASSKEYS_FILE)
+    if reset:
+        gone = kept.reset(reset)
+        return f"{reset}: {gone} passkey(s) removed; its password signs in again"
+    with kept.lock:
+        keys = list(kept.keys)
+    lines = [
+        f"{key['user']:<10} {key['name']:<12} {key['rp']:<20} "
+        f"added {dt.datetime.fromtimestamp(key['added']):%Y-%m-%d}"
+        for key in keys
+    ]
+    return "\n".join(lines) or "no passkeys"
+
+
 def run(args: argparse.Namespace) -> str:
     """Carry out a parsed command; return what to print."""
     if args.command == "serve":
@@ -452,6 +477,8 @@ def run(args: argparse.Namespace) -> str:
         return run_speedtest(args)
     if args.command == "tv-link":
         return tv_link(args.new)
+    if args.command == "passkeys":
+        return passkeys(args.reset)
     if args.command == "doh":
         count = write_doh_rules(read_domains(DOH_DOMAINS_FILE.read_text()), PIHOLE_DB)
         subprocess.run(["pihole", "reloadlists"], check=True, capture_output=True)

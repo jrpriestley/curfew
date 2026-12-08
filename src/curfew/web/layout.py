@@ -8,7 +8,7 @@ from curfew.config import APP_NAME, REFRESH_PAGE
 from curfew.schedules import local_now
 from curfew.web.components import post_form, submit
 from curfew.web.icons import icon
-from curfew.web.sky import logo_svg, sky_track
+from curfew.web.sky import logo_svg
 
 # The stylesheet and scripts are real files in static/, served as /app.css, /app.js and
 # the screensaver's (see web.server) and versioned by asset_version(). The screensaver's
@@ -68,6 +68,9 @@ THEMES = {
 
 
 THEME_COOKIE = "curfew_theme"
+# Set when a passkey signs in (or is added) on a device, a year: its sign-in page leads with
+# the passkey. Nothing secret; it only changes what the page shows first.
+PASSKEY_COOKIE = "curfew_passkey"
 
 
 def theme_switch() -> str:
@@ -99,8 +102,8 @@ def chrome(
 ) -> str:
     """Return the signed-in page frame: top bar (brand, sections, the screensaver, theme,
     sign out) and the page content. ``active`` is the current NAV_ITEMS key;
-    ``sky`` (from sky_phase) tints the top bar. A read-only account (``viewer``) has
-    Home alone, so no sections."""
+    ``sky`` (from sky_phase) tints the top bar. A read-only account or a parent's
+    (``viewer``) has Home alone, so no sections."""
     nav = "".join(
         f'<a href="{href}"{" aria-current=page" if key == active else ""}>'
         f"{icon(key)}<span>{label}</span></a>"
@@ -115,7 +118,7 @@ def chrome(
         + f'<span class="sky-tip"{tip}><span class="sky-stars" aria-hidden="true"></span></span>'
         + '<div class="topbar-inner">'
         f'<a class="brand" href="/">{logo_svg(local_now())}<span>{APP_NAME}</span></a>'
-        f"{sections}{sky_track(sky[0])}"
+        f"{sections}"
         f'<div class="topbar-tools">{FLOW_LINK}'
         f"{theme_switch()}"
         f"{post_form('/logout', {}, SIGN_OUT)}</div></div></header>"
@@ -151,24 +154,47 @@ def page(title: str, body: str, script: bool = False, flow: bool = False) -> str
         '<meta name="theme-color" content="#1c1c1b" media="(prefers-color-scheme: dark)">'
         f'<meta name="apple-mobile-web-app-title" content="{APP_NAME}">'
         '<link rel="manifest" href="/manifest.webmanifest">'
-        '<link rel="icon" href="/icon-192.png">'
-        '<link rel="apple-touch-icon" href="/icon-180.png">'
         f'<link rel="stylesheet" href="/app.css?v={version}">'
         f"<title>{html.escape(title)}</title></head>"
         f"<body>{body}{tail}</body></html>"
     )
 
 
-def render_login(error: str = "") -> str:
-    """Return the login page."""
+def render_login(
+    error: str = "", locked: bool = False, first: bool = False, auto: bool = False
+) -> str:
+    """Return the login page; ``locked``, for a passkey's session put away too long.
+
+    The passkey button shows only where the browser has passkeys (app.js). ``first``, on a
+    device a passkey has signed in on (PASSKEY_COOKIE) or a locked session: the passkey
+    leads, the password folded under "Use a password" (opened by app.js where the browser
+    has no passkeys); ``auto``, it's asked for as the page opens (not after signing out,
+    nor once a password's been tried). Elsewhere the name field offers saved passkeys
+    (``webauthn``: app.js's autofill).
+    """
     message = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
+    passkey = (
+        '<button type="button" class="passkey-signin" data-passkey-signin hidden'
+        f"{' data-passkey-auto' if first and auto else ''}>"
+        f"{'Unlock' if locked else 'Sign in'} with a passkey</button>"
+        '<p class="passkey-note muted" role="status"></p>'
+    )
+    form = (
+        '<form method="post" action="/login">'
+        '<label>User <input type="text" name="user" autocomplete="username webauthn" required>'
+        '</label><label>Password <input type="password" name="password" '
+        'autocomplete="current-password" required></label>'
+        "<button type=submit>Sign in</button></form>"
+    )
+    inside = (
+        f'{passkey}<details class="password-signin" data-password{" open" if error else ""}>'
+        f"<summary>Use a password</summary>{form}</details>"
+        if first
+        else form + passkey
+    )
     body = (
         f'<main class="login"><div class="brand">{logo_svg(local_now())}'
         f"<h1>{APP_NAME}</h1></div>"
-        f'<div class="card">{message}<form method="post" action="/login">'
-        '<label>User <input type="text" name="user" autocomplete="username" required></label>'
-        '<label>Password <input type="password" name="password" '
-        'autocomplete="current-password" required></label>'
-        f"<button type=submit>Sign in</button></form></div>{theme_switch()}</main>"
+        f'<div class="card">{message}{inside}</div>{theme_switch()}</main>'
     )
     return page(f"{APP_NAME} · homehub", body, script=True)

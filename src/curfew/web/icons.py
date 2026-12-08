@@ -69,12 +69,11 @@ def manifest() -> str:
             "short_name": APP_NAME,
             "start_url": "/",
             "display": "standalone",
-            "background_color": "#f4f4f1",  # --bg
-            "theme_color": "#ffffff",  # --surface (the top bar)
-            "icons": [
-                {"src": f"/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
-                for size in ICON_SIZES[1:]
-            ],
+            # Dark, and no theme colour, as reps' is: an iPhone draws the letter on it for the
+            # home screen. (The browser's bar takes the page's theme-color.)
+            "background_color": "#121211",
+            # No icons, here or on the page: on a home screen an iPhone then draws its letter,
+            # a C, which is liked better (it took a page's tab icon for want of one).
         }
     )
 

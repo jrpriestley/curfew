@@ -10,11 +10,15 @@
     continental: [0.5, 0.62], monte: [0.55, 0.62], sedan: [0.6, 0.65], wagon: [0.6, 0.65], nova: [0.65, 0.65], ltd: [0.6, 0.65],
     pickup: [0.75, 0.65], rabbit: [0.85, 0.7], dmc: [0.85, 0.75], semi: [0.7, 0.7], rig: [0.7, 0.65], raider: [0.7, 0.6],
     buggy: [0.8, 0.55], blower: [0.85, 0.7], bike: [0.9, 0.7], armoured: [0.75, 0.7],
+    challenger: [0.55, 0.32],
   };
+  // A tank's 62 tonnes rock on its long suspension well more than a car's body on its springs:
+  // more lean (`squat`, times SQUAT) and further to go (`travel`, times MOST_TRAVEL), lightly
+  // damped so it rocks back after a stop; its tracks smooth the road's holes (`rough`).
+  var HEAVY = {challenger: {squat: 2.6, travel: 2.4, rough: 0.35}};
   // The floating ones have no springs: they sway on their lift.
   var SWAY = [0.4, 0.6];
   var FLOATS = {wedge: 1, bubble: 1, hover: 1, hauler: 1, ebike: 1, flyingDmc: 1};
-  var ROUGH = {aftermath: 1, warzone: 1, asteroids: 0.9, wasteland: 0.85, underworld: 0.6, badlands: 0.35, desert: 0.2};
   var MOST_TRAVEL = 1.2, SQUAT = 0.036;
   var swells = noise(seeded(401), 520), dips = noise(seeded(409), 230), holes = noise(seeded(421), 150), bumps = noise(seeded(431), 62);
   function roadHeight(at, rough) {
@@ -32,17 +36,19 @@
     var wheelsAt = v.shape ? v.shape.wheels : [];
     var rear = wheelsAt.length > 1 ? wheelsAt[0][0] : meta.length * 0.2;
     var front = wheelsAt.length > 1 ? wheelsAt[wheelsAt.length - 1][0] : meta.length * 0.8;
-    var wanted = ROUGH[biomeAt(odometer + v.x, 1)] || 0;
+    var heavy = HEAVY[v.kind] || {squat: 1, travel: 1, rough: 1};
+    var wanted = BIOMES[biomeAt(odometer + v.x, 1)].rough * heavy.rough;
     v.rough += (wanted - v.rough) * Math.min(1, seconds);
     if (seconds > 0) {
       v.pull += ((speed - v.was) / seconds - v.pull) * Math.min(1, seconds * 4);
     }
     v.was = speed;
-    settle(v.axles[0], odometer + v.x + rear, speed, v.rough, -SQUAT * v.pull, springs, seconds);
-    settle(v.axles[1], odometer + v.x + front, speed, v.rough, SQUAT * v.pull, springs, seconds);
+    var lean = SQUAT * heavy.squat * v.pull, most = MOST_TRAVEL * heavy.travel;
+    settle(v.axles[0], odometer + v.x + rear, speed, v.rough, -lean, springs, seconds);
+    settle(v.axles[1], odometer + v.x + front, speed, v.rough, lean, springs, seconds);
     // Down the screen is down: a straight line through both axles, the springs stiffer
     // toward their ends.
-    var down = v.axles.map(function (axle) { return -MOST_TRAVEL * Math.tanh(axle.z / MOST_TRAVEL); });
+    var down = v.axles.map(function (axle) { return -most * Math.tanh(axle.z / most); });
     v.slope = (down[1] - down[0]) / (front - rear);
     v.lift = down[0] - v.slope * rear;
   }

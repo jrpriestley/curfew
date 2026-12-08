@@ -31,6 +31,7 @@ from curfew.web.pages.devices import collect_rows
 from curfew.web.pages.flow import (
     DEFAULT_PREFS,
     FLOW_LOOKS,
+    HOLD_CHOICES,
     SAVER_CHOICES,
     SCREEN_THEMES,
     SOUND_CHOICES,
@@ -167,6 +168,7 @@ def render_tv_settings(state: dict, now: dt.datetime, prefs: ScreenPrefs) -> str
     savers = {value: ("", label) for value, label in SAVER_CHOICES.items()}
     looks = {value: ("", label) for value, label in FLOW_LOOKS.items()}
     sounds = {value: ("", label) for value, label in SOUND_CHOICES.items()}
+    holds = {value: ("", label) for value, label in HOLD_CHOICES.items()}
     content = (
         "<h1>Settings</h1>"
         + panel("theme", "Theme", option_buttons("theme", themes, prefs.theme))
@@ -193,6 +195,14 @@ def render_tv_settings(state: dict, now: dt.datetime, prefs: ScreenPrefs) -> str
             + '<p class="muted">Highway\u2019s sound: the engine, the road, the weather and'
             " what happens along the way; Background is all but the engine. ▲ ▼ on the"
             " screensaver turn it up and down, a stage at a time.</p>",
+        )
+        + panel(
+            "hold",
+            "Highway biome",
+            option_buttons("hold", holds, prefs.hold)
+            + '<p class="muted">Changing goes from one biome to the next as the car drives;'
+            " Held stays in the one showing. CH \u25b2 \u25bc on the screensaver go to the"
+            " next or the one before, and that one\u2019s held.</p>",
         )
         + '<p class="muted">▲ ▼ to choose, OK to pick. Kept on this TV.</p>'
     )

@@ -651,12 +651,112 @@
         if (!kept(x)) {
           continue;
         }
-        var wide = 16 + random() * 20, rows = 2 + Math.floor(random() * 2);
-        for (var r = 0; r < rows; r += 1) {
-          for (var b = x + (r % 2) * 2; b < x + wide - r * 2; b += 4) {
-            var bag = vertical(p, h - 5 - (r + 1) * 2.4, h - 5 - r * 2.4, [[0, stuff('sand', haze)], [1, stuff('sandDark', haze)]]);
-            ellipse(p, b + 2, h - 6.2 - r * 2.4, 2.1, 1.3, bag);
+        var wide = 16 + random() * 20;
+        bagPile(p, x, wide, 2 + Math.floor(random() * 2), h - 5, haze);
+        x += wide;
+      }
+    },
+
+    // ---------------------------------------------------------- battlefield --
+    // A front of every war at once. Its tanks, balloons, aircraft and flares: 63-battlefield.
+    // Churned mud, shell holes (some holding the sky), and the zigzag of trenches far off.
+    mud: function (p, random, h, haze) {
+      rect(p, 0, 0, TILE, h, vertical(p, 0, h, [[0, stuff('mud', haze)], [1, stuff('mudDark', haze * 0.5)]]));
+      bandRows(h).forEach(function (row, n) {
+        var deep = row[1] - row[0], mist = rowHaze(haze, row, h, 0.7), pool = css(blend(skyColour('low'), tone('mudDark', mist), 0.45));
+        for (var c = 0; c < 3; c += 1) {
+          var rx = 3 + deep * (1 + random()), cx = rx * 1.2 + fitting(random, 2.4 * rx), cy = row[0] + deep * 0.56;
+          if (!kept(cx)) {
+            continue;
           }
+          ellipse(p, cx, cy, rx * 1.2, deep * 0.38, stuff('dust', mist, 0.3));
+          ellipse(p, cx, cy + deep * 0.04, rx, deep * 0.28, stuff('mudDark', mist));
+          if (random() < 0.35) {
+            ellipse(p, cx, cy + deep * 0.08, rx * 0.6, deep * 0.13, pool);
+          }
+        }
+        // Each zigzag ends a tile where it began, so the next carries it on.
+        if (n % 4 === 2) {
+          var y = row[0] + deep * 0.5, step = 20, swing = deep * 0.2;
+          p.strokeStyle = stuff('scorch', mist, 0.8);
+          p.lineWidth = Math.min(1.4, 0.3 + deep * 0.12);
+          p.beginPath();
+          for (var x = 0; x < TILE; x += step) {
+            var up = (x / step) % 2 ? 1 : -1;
+            if (kept(x)) {
+              segment(p, x, y - up * swing, x + step, y + up * swing);
+            }
+          }
+          p.stroke();
+        }
+      });
+    },
+    // The far line: a low bank of earth, shattered trees, wire.
+    front: function (p, random, h, haze) {
+      var bank = outline(random, 0.03, 0.1, 40, 30);
+      shape(p, bank, h, stuff('mudDark', haze));
+      for (var x = 20; x < TILE - 40; x += 22 + random() * 60) {
+        if (!kept(x)) {
+          continue;
+        }
+        if (random() < 0.7) {
+          stump(p, random, x, h - bank[Math.round(x)] * h * 0.5, 8 + random() * 22, haze);
+        } else {
+          wireRun(p, x, h - 1, 24, 0.5, haze);
+          x += 24;
+        }
+      }
+    },
+    stumps: function (p, random, h, haze) {
+      for (var x = 30; x < TILE - 70; x += 50 + random() * 110) {
+        if (!kept(x)) {
+          continue;
+        }
+        var pick = random();
+        if (pick < 0.55) {
+          stump(p, random, x, h, 16 + random() * 30, haze);
+        } else if (pick < 0.85) {
+          var wide = 30 + random() * 30;
+          wireRun(p, x, h, wide, 0.8, haze);
+          x += wide;
+        } else {
+          wreck(p, x, h, haze);
+          x += 40;
+        }
+      }
+    },
+    // The trench nearest: its parapet of earth and sandbags; a field gun; and, out of its
+    // time, a satellite dish on a mast.
+    trenches: function (p, random, h, haze) {
+      for (var x = 20; x < TILE - 100; x += 60 + random() * 110) {
+        if (!kept(x)) {
+          continue;
+        }
+        var pick = random();
+        if (pick < 0.55) {
+          var wide = 50 + random() * 50;
+          parapet(p, random, x, h, wide, haze);
+          x += wide;
+        } else if (pick < 0.8) {
+          fieldGun(p, x, h, haze, random() < 0.5 ? 1 : -1);
+          x += 30;
+        } else {
+          dishMast(p, x, h, haze);
+          x += 24;
+        }
+      }
+    },
+    wire: function (p, random, h, haze) {
+      rect(p, 0, h - 5, TILE, 5, stuff('mudDark', haze));
+      for (var x = 10; x < TILE - 60; x += 30 + random() * 50) {
+        if (!kept(x)) {
+          continue;
+        }
+        var wide = 18 + random() * 30;
+        if (random() < 0.5) {
+          bagPile(p, x, wide, 2 + Math.floor(random() * 2), h - 5, haze);
+        } else {
+          wireRun(p, x, h - 5, wide, 1.1, haze);
         }
         x += wide;
       }
@@ -1257,6 +1357,140 @@
       segment(p, tx - 3, h, tx + 3, h - 6);
       segment(p, tx + 3, h, tx - 3, h - 6);
       segment(p, tx, h, tx, h - 6.5);
+    }
+    p.stroke();
+  }
+  // Sandbags, `rows` high and staggered, their foot at y.
+  function bagPile(p, x, wide, rows, y, haze) {
+    for (var r = 0; r < rows; r += 1) {
+      var bag = vertical(p, y - (r + 1) * 2.4, y - r * 2.4, [[0, stuff('sand', haze)], [1, stuff('sandDark', haze)]]);
+      for (var b = x + (r % 2) * 2; b < x + wide - r * 2; b += 4) {
+        ellipse(p, b + 2, y - 1.2 - r * 2.4, 2.1, 1.3, bag);
+      }
+    }
+  }
+  // A tree shelled to a splintered trunk, a few bare stubs of branch.
+  function stump(p, random, x, y, tall, haze) {
+    var w = 0.8 + tall * 0.06, wood = stuff('deadwood', haze);
+    p.fillStyle = wood;
+    p.beginPath();
+    p.moveTo(x - w, y);
+    p.lineTo(x - w * 0.6, y - tall);
+    p.lineTo(x - w * 0.1, y - tall - 2 - random() * 3);
+    p.lineTo(x + w * 0.2, y - tall + 1);
+    p.lineTo(x + w * 0.6, y - tall - random() * 2);
+    p.lineTo(x + w, y);
+    p.closePath();
+    p.fill();
+    p.strokeStyle = wood;
+    p.lineWidth = Math.max(0.4, w * 0.35);
+    p.beginPath();
+    for (var b = Math.floor(random() * 3); b > 0; b -= 1) {
+      var by = y - tall * (0.45 + random() * 0.4), side = random() < 0.5 ? -1 : 1, long = 2 + tall * 0.15 * random();
+      segment(p, x + side * w * 0.4, by, x + side * (w * 0.4 + long), by - long * 0.8);
+    }
+    p.stroke();
+  }
+  // Barbed wire in coils on crossed pickets, a strand along their tops; `size` 1 near.
+  function wireRun(p, x, y, wide, size, haze) {
+    var posts = Math.max(2, Math.round(wide / (14 * size)));
+    p.strokeStyle = stuff('rustDark', haze);
+    p.lineWidth = 0.5 * size;
+    p.beginPath();
+    for (var i = 0; i <= posts; i += 1) {
+      var px = x + wide * i / posts;
+      segment(p, px - 3 * size, y, px + 3 * size, y - 8 * size);
+      segment(p, px + 3 * size, y, px - 3 * size, y - 8 * size);
+    }
+    p.stroke();
+    p.strokeStyle = stuff('ash', haze);
+    p.lineWidth = 0.25 * size;
+    p.beginPath();
+    for (var c = x; c < x + wide - 3 * size; c += 3 * size) {
+      p.moveTo(c + 3 * size, y - 3.5 * size);
+      p.ellipse(c + 1.5 * size, y - 3.5 * size, 1.5 * size, 3.2 * size, 0, 0, 6.2832);
+    }
+    for (i = 0; i < posts; i += 1) {
+      var ax = x + wide * i / posts, bx = x + wide * (i + 1) / posts;
+      p.moveTo(ax, y - 7.4 * size);
+      p.quadraticCurveTo((ax + bx) / 2, y - 6 * size, bx, y - 7.4 * size);
+    }
+    p.stroke();
+  }
+  // A tank of the first war, knocked out: tipped nose down into a shell hole.
+  function wreck(p, x, y, haze) {
+    p.save();
+    p.translate(x + 18, y);
+    p.rotate(0.18);
+    p.scale(1.4, 1.4);
+    lozenge(p);
+    p.fillStyle = stuff('rustDark', haze);
+    p.fill();
+    rect(p, -4, -7, 7, 4, stuff('scorch', haze));
+    p.restore();
+  }
+  // A field gun on spoked wheels, its shield, its barrel raised, its trail to the ground.
+  function fieldGun(p, x, y, haze, way) {
+    var steel = stuff('oliveDark', haze);
+    p.save();
+    p.translate(x + 14, y);
+    p.scale(way, 1);
+    p.strokeStyle = steel;
+    p.lineWidth = 1.2;
+    p.beginPath();
+    segment(p, -1, -4, -13, 0);
+    segment(p, 0, -6, 13, -11);
+    p.stroke();
+    rect(p, -1, -10, 2, 6, steel);
+    p.lineWidth = 0.5;
+    p.beginPath();
+    p.arc(0, -4, 4, 0, 6.2832);
+    for (var s = 0; s < 6; s += 1) {
+      segment(p, 0, -4, Math.cos(s * 1.047) * 4, -4 + Math.sin(s * 1.047) * 4);
+    }
+    p.stroke();
+    p.restore();
+  }
+  // A lattice mast with a dish on it and a red light at the top.
+  function dishMast(p, x, y, haze) {
+    var steel = stuff('steel', haze), tall = 30;
+    p.strokeStyle = steel;
+    p.lineWidth = 0.5;
+    p.beginPath();
+    segment(p, x, y, x + 2, y - tall);
+    segment(p, x + 6, y, x + 4, y - tall);
+    for (var r = 0; r < tall; r += 4) {
+      segment(p, x + r / tall * 2, y - r, x + 6 - (r + 4) / tall * 2, y - r - 4);
+    }
+    p.stroke();
+    p.fillStyle = stuff('steelPale', haze);
+    p.beginPath();
+    p.ellipse(x + 9, y - tall + 8, 2, 5, -0.5, 0, 6.2832);
+    p.fill();
+    rect(p, x + 4, y - tall + 7.5, 4, 0.8, steel);
+    circle(p, x + 3, y - tall - 1, 0.8, '#ff3a30');
+    bagPile(p, x - 4, 14, 2, y, haze);
+  }
+  // The near trench's parapet: a bank of earth, sandbags along its top, a loophole, a ladder.
+  function parapet(p, random, x, y, wide, haze) {
+    p.fillStyle = stuff('mud', haze);
+    p.beginPath();
+    p.moveTo(x, y);
+    p.lineTo(x + 6, y - 7);
+    p.lineTo(x + wide - 6, y - 7);
+    p.lineTo(x + wide, y);
+    p.closePath();
+    p.fill();
+    bagPile(p, x + 4, wide - 8, 2, y - 6.5, haze);
+    rect(p, x + wide * (0.3 + 0.4 * random()), y - 9.5, 2.4, 1, '#141210');
+    var lx = x + wide * (0.15 + 0.6 * random());
+    p.strokeStyle = stuff('towerDark', haze);
+    p.lineWidth = 0.5;
+    p.beginPath();
+    segment(p, lx, y - 4, lx + 2, y - 16);
+    segment(p, lx + 3, y - 4, lx + 5, y - 16);
+    for (var rung = 6; rung < 16; rung += 3) {
+      segment(p, lx + rung / 6, y - rung, lx + 3 + rung / 6, y - rung);
     }
     p.stroke();
   }

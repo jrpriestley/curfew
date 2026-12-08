@@ -109,13 +109,12 @@
     ctx.restore();
   }
   // Red and white kerbs; broken in the ruinous biomes, guide strips in the future.
-  var WORN_KERBS = {wasteland: 1, aftermath: 1, warzone: 1, asteroids: 1};
   function drawKerbs(along) {
     for (var x = -(along % 8); x < cols; x += 8) {
       var at = x + along + 4, here = biomeAt(at, 1);
       var red = Math.floor((x + along) / 8) % 2 === 0;
-      var sleek = here === 'future' ? deepIn(at, 'future') : 0;
-      var worn = WORN_KERBS[here] ? deepIn(at, here) : 0;
+      var sleek = roadOf(at, 'light');
+      var worn = BIOMES[here].worn ? deepIn(at, here) : 0;
       if (sleek) {
         guides(x, red, sleek);
         continue;
@@ -135,7 +134,7 @@
   function drawLine(along) {
     for (var x = -(along % 24); x < cols; x += 24) {
       var at = x + along + 12;
-      var lightLine = deepIn(at, 'future'), tinted = deepIn(at, 'badlands') * light.night;
+      var lightLine = roadOf(at, 'light'), tinted = roadOf(at, 'neon') * light.night;
       var dash = near('line');
       if (tinted) {
         var neonDash = Math.round((x + along) / 24) % 2 ? [255, 90, 200] : [80, 230, 255];
@@ -194,6 +193,11 @@
     var into = ((at - cols) % SPAN + SPAN) % SPAN;
     return Math.max(0, Math.min(1, into / 300, (SPAN - into) / 300));
   }
+  // How far into a biome whose road is `style` ('light', 'neon') the road at `at` is.
+  function roadOf(at, style) {
+    var here = biomeAt(at, 1);
+    return BIOMES[here].road === style ? deepIn(at, here) : 0;
+  }
   // The future's kerb gives way to a dark guide strip; its light is lightLines'.
   function guides(x, red, sleek) {
     var left = onPixel(x), wide = onPixel(x + 8) - left;
@@ -209,7 +213,7 @@
   function lightLines(strength) {
     var along = odometer, t = performance.now() / 1000;
     for (var x = -(along % 8); x < cols; x += 8) {
-      var sleek = deepIn(x + along + 4, 'future');
+      var sleek = roadOf(x + along + 4, 'light');
       if (!sleek) {
         continue;
       }
@@ -295,6 +299,21 @@
       ctx.lineTo(x + 11, y + 3);
       ctx.fill();
     },
+    // A tin hat, or spent shell cases.
+    helmets: function (x, y, r) {
+      if (r > 0.6) {
+        ellipse(ctx, x + 5, y + 2, 5, 1, near('oliveDark'));
+        ctx.fillStyle = near('olive');
+        ctx.beginPath();
+        ctx.ellipse(x + 5, y + 2, 3.2, 3, 0, Math.PI, 0);
+        ctx.fill();
+        return;
+      }
+      [0, 3.5].forEach(function (dx, i) {
+        rect(ctx, x + dx, y - 3 + i, 2, 5 - i, near('brass'));
+        rect(ctx, x + dx, y - 3 + i, 2, 0.8, near('mustard'));
+      });
+    },
     // A cracked, glowing block of rock; now and then an ember beside it.
     cinders: function (x, y, r) {
       rect(ctx, x, y - 4, 6, 6, near('hellrock'));
@@ -371,7 +390,7 @@
   function drawStuds(along) {
     studs = [];
     for (var x = -(along % 24) + 18; x < cols; x += 24) {
-      if (deepIn(x + along, 'future') > 0.5) {
+      if (roadOf(x + along, 'light') > 0.5) {
         continue;
       }
       circle(ctx, x, RT + 23, 0.5, near('rail'));

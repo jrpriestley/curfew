@@ -3,20 +3,19 @@
   // a delivery drone; birds over the country and gulls over the coast by day (sharp); a
   // train alongside in the country (Ultra); the future's monorail train gliding by.
   var plane = null, planeDue = 20 + 40 * Math.random(), flock = null, flockDue = 10, train = null, glider = null;
-  var NO_PLANES = {wasteland: 1, aftermath: 1, warzone: 1, asteroids: 1, underworld: 1};
   function drawPlane(seconds, time) {
     if (!plane) {
       var here = biomeAt(odometer + cols, 1);
-      if ((planeDue -= seconds) > 0 || NO_PLANES[here]) {
+      if ((planeDue -= seconds) > 0 || !BIOMES[here].planes) {
         return;
       }
-      var right = Math.random() < 0.5, drone = here === 'future';
+      var right = Math.random() < 0.5, drone = BIOMES[here].planes === 'drones';
       plane = {x: right ? cols + 10 : -10, y: drone ? 50 + Math.random() * 40 : 16 + Math.random() * 26, way: right ? -1 : 1, drone: drone};
     }
     plane.x += plane.way * (plane.drone ? 34 : 18) * seconds;
     if (plane.x < -20 || plane.x > cols + 20) {
       plane = null;
-      planeDue = (biomeAt(odometer + cols, 1) === 'future' ? 6 : 40) + 60 * Math.random();
+      planeDue = (BIOMES[biomeAt(odometer + cols, 1)].planes === 'drones' ? 6 : 40) + 60 * Math.random();
       return;
     }
     if (plane.drone) {
@@ -61,10 +60,10 @@
   function drawBirds(seconds, time) {
     var biome = biomeAt(odometer + cols, 1);
     if (!flock) {
-      if ((flockDue -= seconds) > 0 || light.night > 0.4 || (biome !== 'country' && biome !== 'coast')) {
+      if ((flockDue -= seconds) > 0 || light.night > 0.4 || !has(biome, 'birds')) {
         return;
       }
-      flock = {x: cols + 20, y: RT - 120 + Math.random() * 30, gulls: biome === 'coast', birds: []};
+      flock = {x: cols + 20, y: RT - 120 + Math.random() * 30, gulls: has(biome, 'birds') === 'gulls', birds: []};
       for (var b = 0; b < 7; b += 1) {
         flock.birds.push({dx: b * 6 + Math.random() * 4, dy: Math.abs(b - 3) * 2.5 + Math.random() * 2, phase: Math.random() * 6});
       }
@@ -92,7 +91,7 @@
   function drawTrain(seconds) {
     var rate = 0.4, layer = odometer * rate;
     if (!train) {
-      if (biomeAt(layer + cols, rate) !== 'country' || Math.random() > seconds / 20) {
+      if (!has(biomeAt(layer + cols, rate), 'train') || Math.random() > seconds / 20) {
         return;
       }
       train = {at: layer + cols + 10};
@@ -122,7 +121,7 @@
   function drawGlider(seconds) {
     var rate = 0.25, layer = odometer * rate;
     if (!glider) {
-      if (biomeAt(layer + cols, rate) !== 'future' || Math.random() > seconds / 12) {
+      if (!has(biomeAt(layer + cols, rate), 'glider') || Math.random() > seconds / 12) {
         return;
       }
       glider = {at: layer + cols + 10};
@@ -161,8 +160,8 @@
   function drawBlazes(time) {
     var rate = 0.25, layer = odometer * rate;
     for (var m = Math.floor((layer - 40) / 150); m <= Math.floor((layer + cols + 40) / 150); m += 1) {
-      var seed = seeded(m * 7919 + 67)(), at = m * 150 + seed * 90, biome = biomeAt(at, rate);
-      if (seed > 0.4 || !/wasteland|aftermath/.test(biome)) {
+      var seed = seeded(m * 7919 + 67)(), at = m * 150 + seed * 90;
+      if (seed > 0.4 || !has(biomeAt(at, rate), 'blazes')) {
         continue;
       }
       var x = at - layer, foot = RT - 1 - seed * 10;

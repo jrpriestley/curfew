@@ -8,7 +8,7 @@
   // while it fires, and is heard.
   var smallFlash = 0, gunLast = {}, gunCharging = {};
   var GUN_LENGTH = 96, PIVOT_X = 10, PIVOT_Y = -54;
-  var CHARGE = 1.6, PULSE = 2.4, PULSE_FADE = 0.6, GUN_SETTLE = 1.6, COOLS = 2.6;
+  var CHARGE = 1.3, PULSE = 2.4, PULSE_FADE = 0.3, GUN_SETTLE = 0.8, COOLS = 1.4;
   // Cyan or red, by the gun.
   var LASERS = [[150, 230, 255], [255, 96, 72]];
   function drawGuns(time) {
@@ -23,7 +23,7 @@
     };
     for (var m = Math.floor((layer - 160) / 420); m <= Math.floor((layer + cols + 160) / 420); m += 1) {
       var seed = seeded(m * 7919 + 101)(), at = m * 420 + seed * 160;
-      if (seed > 0.85 || biomeAt(at, rate) !== 'warzone') {
+      if (seed > 0.85 || !has(biomeAt(at, rate), 'guns')) {
         continue;
       }
       var x = at - layer, foot = RT - 1;
@@ -72,11 +72,13 @@
   // its ram.
   function aimGun(seed, t) {
     var gun = {way: seed < 0.4 ? -1 : 1, laser: LASERS[seed > 0.62 ? 0 : 1], seed: seed};
-    var period = 10 + seed * 4, phase = (t + seed * 13) % period;
+    var period = 6.5 + seed * 2, phase = (t + seed * 13) % period;
     gun.phase = phase;
     seekTarget(gun, Math.floor((t + seed * 13) / period), phase, period);
     gun.charge = phase > period - CHARGE ? (phase - (period - CHARGE)) / CHARGE : 0;
-    gun.power = phase < PULSE ? Math.min(1, (PULSE - phase) / PULSE_FADE) : 0;
+    // Out quickly over its last PULSE_FADE, squared as the battlefield's beam is: a linear
+    // fade over 0.6 s lingered.
+    gun.power = phase < PULSE ? Math.pow(Math.min(1, (PULSE - phase) / PULSE_FADE), 2) : 0;
     var firing = phase < PULSE;
     var after = phase - PULSE;
     // Heated by the pulse, over what's left from the one before.
@@ -93,7 +95,7 @@
   }
   // Its aim: where it last shot till it's settled, then swung in stages, a look and a pause at
   // each of SEEKS, to its next target, far off and out of sight, which it follows as it drifts.
-  var SEEKS = 3, DRIFT = 0.018;
+  var SEEKS = 2, DRIFT = 0.018;
   function seekTarget(gun, n, phase, period) {
     var from = PULSE + GUN_SETTLE, locked = period - CHARGE - 0.5;
     var leg = (phase - from) / (locked - from) * SEEKS, at = Math.max(0, Math.min(SEEKS - 1, Math.floor(leg)));
@@ -110,7 +112,7 @@
     var next = stop(SEEKS);
     gun.seeking = phase > from && phase < locked;
     gun.lift = leg <= 0 ? stop(0) : leg >= SEEKS ? next + DRIFT * (phase - period)
-      : stop(at) + ((at === SEEKS - 1 ? next + DRIFT * (locked - period) : stop(at + 1)) - stop(at)) * flow.smoothstep((leg - at) / 0.6);
+      : stop(at) + ((at === SEEKS - 1 ? next + DRIFT * (locked - period) : stop(at + 1)) - stop(at)) * flow.smoothstep((leg - at) / 0.45);
   }
   // Stepped and dark, vents glowing with heat as it charges.
   function gunBunker(paint, gun) {
@@ -169,12 +171,23 @@
     ctx.moveTo(10, -66.4);
     ctx.lineTo(11, -36);
     ctx.stroke();
+    // Its vents, in the rear face: dark slats, glowing as it charges.
+    VENTS.forEach(function (y) {
+      rect(ctx, rearFace(y) + 0.6, y - 1.2, 4, 2.4, '#121014');
+      rect(ctx, rearFace(y) + 0.6, y - 0.4, 4, 0.8, css([255, 120, 70], 0.15 + 0.7 * gun.charge));
+    });
     // Its sight: a light running to and fro while it hunts, all lit once it has its target.
     rect(ctx, -28, -50, 12, 3, '#141218');
     rect(ctx, -27, -49.2, 10, 1.4, css([255, 60, 40], gun.seeking ? 0.25 : 1));
     if (gun.seeking) {
       rect(ctx, -23.5 + 3.5 * Math.sin(t * 5), -49.2, 3, 1.4, '#ff6a50');
     }
+  }
+  // The heights of the turret's rear vents, and where its rear face is at a height (it slopes
+  // from (-36, -36) up to (-31, -60)).
+  var VENTS = [-55, -48, -41];
+  function rearFace(y) {
+    return -36 + 5 * (-36 - y) / 24;
   }
   // Raised on its pivot and slammed back as it fires; a heavy jacket at the breech.
   function gunBarrel(paint, gun) {
@@ -273,15 +286,12 @@
   // vents; each puff of it slowed by the air, spreading, rising and blown off over STEAM_LASTS.
   var VENT = PULSE - 0.25, VENTING = 1.6, STEAM_LASTS = 3, STEAM_PUFFS = sharp ? 15 : 9;
   function steamBurst(x, foot, gun, dim) {
-    var ca = Math.cos(gun.lift), sa = Math.sin(gun.lift), steam = smokeColour(blend([238, 241, 246], [74, 80, 96], dim));
-    // Each jet: from where, which way, how far, and how big its puffs get, facing right.
-    var jets = [
-      {x: PIVOT_X + 12 * ca - 9 * sa, y: PIVOT_Y - 12 * sa - 9 * ca, dx: -sa - 0.25 * ca, dy: -ca + 0.25 * sa, far: 118, big: 38},
-      {x: PIVOT_X + 14 * ca + 9 * sa, y: PIVOT_Y - 14 * sa + 9 * ca, dx: sa + 0.2 * ca, dy: ca * 0.5 - 0.2 * sa, far: 92, big: 32},
-      {x: -34, y: -50, dx: -1, dy: -0.22, far: 128, big: 40},
-      {x: -52, y: -10, dx: -1, dy: -0.1, far: 78, big: 26},
-      {x: 54, y: -10, dx: 1, dy: -0.1, far: 78, big: 26},
-    ];
+    var steam = smokeColour(blend([238, 241, 246], [74, 80, 96], dim));
+    // Each jet, out of the turret's rear vents (VENTS) and one up off its back: from where,
+    // which way, how far, and how big its puffs get, facing right.
+    var jets = VENTS.map(function (y, i) {
+      return {x: rearFace(y) - 1, y: y, dx: -1, dy: [-0.6, -0.3, -0.1][i], far: [64, 54, 40][i], big: [34, 30, 24][i]};
+    }).concat([{x: -24, y: -61, dx: -0.35, dy: -1, far: 80, big: 32}]);
     jets.forEach(function (jet, j) {
       for (var n = 0; n < STEAM_PUFFS; n += 1) {
         var out = n / STEAM_PUFFS, age = gun.phase - VENT - out * VENTING;
@@ -341,7 +351,7 @@
   // fireball and rising smoke: a dark wedge, or a heavy carrier, high and slow.
   var craft = [], strikes = [], craftDue = 2;
   function drawCraft(seconds, time) {
-    var here = biomeAt(odometer + cols * 0.5, 1) === 'warzone', t = time / 1000, dim = light.night * 0.8;
+    var here = has(biomeAt(odometer + cols * 0.5, 1), 'gunships'), t = time / 1000, dim = light.night * 0.8;
     if (here && (craftDue -= seconds) <= 0 && craft.length < 3) {
       launchCraft();
     }
@@ -425,13 +435,15 @@
     ctx.globalCompositeOperation = 'lighter';
     for (var m = Math.floor((layer - 60) / 90); m <= Math.floor((layer + cols + 60) / 90); m += 1) {
       var seed = seeded(m * 7919 + 113)(), at = m * 90 + seed * 50;
-      if (seed > 0.6 || biomeAt(at, rate) !== 'warzone') {
+      // Some biomes' only by night.
+      var lights = has(biomeAt(at, rate), 'searchlights'), night = lights && lights.night ? Math.min(1, Math.max(0, light.night - 0.3) * 2) : 1;
+      if (seed > 0.6 || !lights || night === 0) {
         continue;
       }
       var x = at - layer, base = RT - 70, a = Math.sin(t * (0.15 + seed * 0.2) + seed * 9) * 0.6, len = 220, w = 7;
       var tipX = x + Math.sin(a) * len, tipY = base - Math.cos(a) * len, nx = Math.cos(a) * w, ny = Math.sin(a) * w;
       var beam = ctx.createLinearGradient(x, base, tipX, tipY);
-      beam.addColorStop(0, css([200, 220, 255], 0.35 * strength));
+      beam.addColorStop(0, css([200, 220, 255], 0.35 * strength * night));
       beam.addColorStop(1, css([200, 220, 255], 0));
       ctx.fillStyle = beam;
       ctx.beginPath();

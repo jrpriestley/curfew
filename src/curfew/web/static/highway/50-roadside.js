@@ -5,18 +5,6 @@
   // outlines (`nearShapes`) are kept for the night's shade and the lights they give
   // (`gives`) for after it.
   var SIGN_GAP = 1500, TUNNEL = 620, BRIDGE = 520;
-  var WELCOME = {
-    country: 'WELCOME TO THE COUNTRY', city: 'CITY LIMITS', desert: 'ENTERING THE DESERT', coast: 'COAST ROAD',
-    underworld: 'THE UNDERWORLD', wasteland: 'THE WASTELAND', future: 'WELCOME TO TOMORROW', badlands: 'THE BADLANDS',
-    atomic: 'ATOMIC CITY', warzone: 'CONFLICT ZONE', asteroids: 'ASTEROID FIELD',
-  };
-  // Where the roadside fires burn, as shares of the span. The atomic city's are after the blast.
-  var FIRE_SHARES = {
-    wasteland: [0.1, 0.26, 0.4, 0.55, 0.71, 0.88],
-    atomic: [0.5, 0.62, 0.76, 0.9],
-    warzone: [0.15, 0.4, 0.65, 0.85],
-    asteroids: [0.15, 0.4, 0.65, 0.85],
-  };
   var nearShapes = [], frontShapes = [], gives = [], tunnels = [], signs = [], fires = [], bridges = [];
   // The pieces between road positions `from` and `to`.
   function pieces(from, to) {
@@ -35,23 +23,25 @@
   }
   function spanPieces(n, out) {
     var base = cols + n * SPAN, biome = spanBiome(n);
+    var pieces = BIOMES[biome].pieces;
     out.push({kind: 'welcome', at: base + 160, biome: biome});
-    if (biome === 'country' || biome === 'coast') {
-      out.push({kind: 'tunnel', at: base + 0.45 * SPAN, end: base + 0.45 * SPAN + TUNNEL, biome: biome});
+    if (pieces.tunnel) {
+      var tunnel = pieces.tunnel;
+      out.push({kind: 'tunnel', at: base + tunnel.at * SPAN, end: base + tunnel.at * SPAN + TUNNEL, through: tunnel.through, biome: biome});
     }
-    if (biome === 'city') {
-      out.push({kind: 'overpass', at: base + 0.3 * SPAN}, {kind: 'overpass', at: base + 0.7 * SPAN});
+    (pieces.overpasses || []).forEach(function (share) {
+      out.push({kind: 'overpass', at: base + share * SPAN});
+    });
+    if (pieces.tube) {
+      out.push({kind: 'tube', at: base + pieces.tube * SPAN, end: base + pieces.tube * SPAN + TUNNEL, biome: biome});
     }
-    if (biome === 'future') {
-      out.push({kind: 'tube', at: base + 0.45 * SPAN, end: base + 0.45 * SPAN + TUNNEL, biome: biome});
+    if (pieces.bridge) {
+      out.push({kind: 'bridge', at: base + pieces.bridge * SPAN, end: base + pieces.bridge * SPAN + BRIDGE, biome: biome});
     }
-    if (biome === 'badlands') {
-      out.push({kind: 'bridge', at: base + 0.6 * SPAN, end: base + 0.6 * SPAN + BRIDGE, biome: biome});
+    if (sharp && pieces.station) {
+      out.push({kind: 'station', at: base + pieces.station * SPAN});
     }
-    if (sharp && (biome === 'country' || biome === 'desert')) {
-      out.push({kind: 'station', at: base + 0.78 * SPAN});
-    }
-    (FIRE_SHARES[biome] || []).forEach(function (share, i) {
+    (pieces.fires || []).forEach(function (share, i) {
       var seed = flow.hash('fire' + n + '|' + i);
       out.push({kind: 'fire', at: base + share * SPAN + seed * 300, wreck: seed < 0.5, seed: seed});
     });
@@ -127,9 +117,9 @@
       }
     });
   }
-  // A tunnel through a hill (a cliff on the coast): its mouth, its lamps, its portals.
+  // A tunnel through a hill or a cliff (its `through`): its mouth, its lamps, its portals.
   function drawTunnel(piece, x, along) {
-    var x1 = piece.end - along, coast = piece.biome === 'coast', middle = (x + x1) / 2;
+    var x1 = piece.end - along, coast = piece.through === 'cliff', middle = (x + x1) / 2;
     var hill = new Path2D();
     hill.moveTo(x - 60, RT - 2);
     hill.bezierCurveTo(x - 34, RT - 4, x - 20, RT - 64, x + 12, RT - 66);
@@ -284,15 +274,14 @@
     gives.push({kind: 'station', x: x});
   }
   function drawSign(piece, x) {
-    var biome = piece.biome;
-    var waste = biome === 'wasteland' || biome === 'aftermath' || biome === 'warzone' || biome === 'asteroids';
-    var words = piece.kind === 'welcome' ? WELCOME[biome] : piece.kind === 'today' ? todayText() : 'NOW  ' + rateText();
-    if (biome === 'future') {
+    var biome = BIOMES[piece.biome], style = biome.signs;
+    var words = piece.kind === 'welcome' ? biome.sign : piece.kind === 'today' ? todayText() : 'NOW  ' + rateText();
+    if (style === 'hologram') {
       hologramSign(piece, x, words);
-    } else if (biome === 'city' && piece.kind === 'now') {
+    } else if (style === 'billboard' && piece.kind === 'now') {
       billboard(x);
     } else {
-      roadSign(piece, x, words, waste);
+      roadSign(piece, x, words, style === 'worn');
     }
   }
   // The future's: a panel of light floating over an emitter. It's its own light, never shaded.

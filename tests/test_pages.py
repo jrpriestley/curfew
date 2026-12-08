@@ -241,14 +241,15 @@ def test_week_timeline_describes_windows() -> None:
 
 
 def test_icon_and_manifest() -> None:
-    """The home-screen icon is a PNG of the requested size; the manifest points at icons."""
+    """The tab's icon is a PNG of the requested size; nothing gives a home screen one."""
     data = icons.icon_png(32)
     assert data.startswith(b"\x89PNG\r\n\x1a\n")
     assert struct.unpack(">II", data[16:24]) == (32, 32)
     raw = zlib.decompress(data[data.index(b"IDAT") + 4 : data.index(b"IEND") - 8])
     assert raw[1:4] == bytes(icons.ICON_BACKGROUND)  # corner pixel is background
     manifest = json.loads(icons.manifest())
-    assert manifest["display"] == "standalone" and manifest["icons"]
+    assert manifest["display"] == "standalone" and "icons" not in manifest
+    assert "icon" not in layout.page("x", "").split("<title>")[0]
 
 
 def test_calendar_section_reports_daily_totals() -> None:

@@ -42,12 +42,6 @@ flowScenes.highway = function (flow) {
     dusk: {top: [56, 40, 120], low: [248, 144, 96], sun: [255, 176, 104]},
     night: {top: [4, 6, 22], low: [22, 30, 64], sun: [232, 236, 255]},
   };
-  // Each biome's shift of the sky's colour, by day.
-  var TINTS = {
-    country: [0, 0, 0], city: [-8, -4, -8], desert: [24, 12, -24], coast: [-8, 8, 16],
-    wasteland: [38, 2, -36], future: [-14, 6, 16], badlands: [30, -8, 14], atomic: [8, 6, -6],
-    aftermath: [34, 4, -30], warzone: [-26, -20, -2], asteroids: [16, -10, -6], underworld: [70, -40, -60],
-  };
   // Materials by daylight; tone() adjusts them for the light, the season and the distance.
   var STUFF = {
     rock: [128, 128, 148], rockDark: [84, 84, 108], snow: [244, 246, 252], snowDark: [190, 198, 222],
@@ -66,6 +60,7 @@ flowScenes.highway = function (flow) {
     plaza: [176, 184, 190], plazaDark: [112, 122, 132],
     trim: [64, 136, 92], salt: [230, 216, 192], saltDark: [184, 160, 126], tower: [118, 104, 96], towerDark: [62, 54, 52],
     cream: [238, 228, 204], teal: [104, 184, 176], salmon: [232, 146, 124], mustard: [222, 184, 84],
+    mud: [124, 92, 60], mudDark: [78, 58, 38], deadwood: [92, 74, 58], olive: [96, 104, 66], oliveDark: [58, 64, 40], brass: [196, 156, 76],
     hellrock: [112, 36, 34], hellDark: [52, 16, 20], brick: [64, 26, 34], brickDark: [32, 12, 18],
   };
   var NEON = [[80, 230, 255], [255, 84, 196], [170, 255, 120]];

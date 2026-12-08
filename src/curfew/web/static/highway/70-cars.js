@@ -1526,12 +1526,213 @@
     return {path: ATOMVAN_OUTLINE, x: x, y: y, wheels: wheelsOf([12, 48], 22, 4.6)};
   }
 
+  // ------------------------------------------------------------- the front's tank --
+  // A Challenger 2, the British army's main battle tank, side on at the cars' scale (13.5
+  // units a metre): 8.3 m of hull, its 120 mm gun 3.3 m past the front, 2.5 m to its turret
+  // roof. Six road wheels a side under armoured skirts, the drive sprocket at the back, the
+  // idler at the front; the slab-sided turret with its basket on the bustle, the gunner's
+  // sight in its box over the gun, the commander's on its post; two fuel drums on the back.
+  // The hull and turret ride their suspension (72-ride); the tracks, wheels and sprocket stay
+  // on the road, so as it pulls away its nose lifts off them and as it stops it dips. The
+  // track runs as it does: the links under it lie still on the road while it rolls over them.
+  var TANK_GROUND = 37, TANK_WHEELS = [18, 32.5, 47, 61.5, 76, 90.5], TANK_WHEEL_R = 4.4;
+  var TANK_SPROCKET = [7, TANK_GROUND - 7.2, 4], TANK_IDLER = [104, TANK_GROUND - 7, 3.8], TANK_LINK = 2.2;
+  var TANK_HULL = traced([['M', 0.6, 16.4], ['L', 92, 16], ['L', 111, 20.6], ['L', 112, 21.6], ['L', 106, 28.2], ['L', 8, 28.2],
+    ['L', 0.8, 26]]);
+  var TANK_SKIRT = traced([['M', 3, 17.6], ['L', 100, 17.6], ['L', 108.4, 21], ['L', 108.6, 25], ['L', 103.6, 30.2], ['L', 3, 30.2]]);
+  var TANK_TURRET = traced([['M', 26, 15.6], ['L', 26, 8], ['L', 28, 6], ['L', 40, 4.4], ['L', 70, 4.4], ['L', 80, 7.4],
+    ['L', 82, 10.6], ['L', 80.5, 13.2], ['L', 74, 15.6]]);
+  var TANK_OUTLINE = new Path2D();
+  [TANK_HULL, TANK_SKIRT, TANK_TURRET].forEach(function (part) { TANK_OUTLINE.addPath(part); });
+  TANK_OUTLINE.rect(80, 8.3, 78, 4.4);
+  TANK_OUTLINE.rect(18, 7, 9, 8);
+  // The barrel's breech end to its muzzle, and how far back it's slammed (by drawTank, firing).
+  var tankRecoil = 0;
+  function challenger(p, x, ground, paint, turn) {
+    var y = ground - TANK_GROUND, travel = turn * 5, G = TANK_GROUND;
+    var dark = css(blend(paint, [8, 10, 6], 0.62)), deep = css(blend(paint, [0, 0, 0], 0.78));
+    var green = paint[1] > paint[0];
+    shadow(p, x + 56, ground, 60);
+    onRoad(p, function () {
+      p.save();
+      p.translate(x, y);
+      tankTrack(p, travel);
+      p.restore();
+    });
+    p.save();
+    p.translate(x, y);
+    // Two fuel drums across the back, side on as circles, strapped to their frame.
+    circle(p, -2.2, 19.6, 3.7, deep);
+    circle(p, -2.2, 19.6, 3.1, css(blend(paint, [30, 30, 26], 0.45)));
+    rect(p, -2.6, 15.9, 0.8, 7.4, deep);
+    p.fillStyle = gloss(p, 16, 28, paint);
+    p.fill(TANK_HULL);
+    p.fillStyle = vertical(p, 17.6, 30.2, [[0, css(blend(paint, [255, 255, 255], 0.12))], [1, css(blend(paint, [0, 0, 0], 0.22))]]);
+    p.fill(TANK_SKIRT);
+    // The skirts' plates, bolted along their top; a lip at their foot.
+    p.strokeStyle = 'rgba(0, 0, 0, 0.32)';
+    p.lineWidth = 0.3;
+    p.beginPath();
+    for (var seam = 15; seam < 100; seam += 14) {
+      segment(p, seam, 17.8, seam, 30);
+    }
+    segment(p, 3, 28.8, 104.6, 28.8);
+    p.stroke();
+    for (var bolt = 5; bolt < 99; bolt += 3.5) {
+      rect(p, bolt, 18.6, 0.4, 0.4, 'rgba(255, 255, 255, 0.28)');
+    }
+    // The bins over the idler, the headlight's guard, the tail light.
+    rect(p, 98, 15.2, 9, 2.2, dark);
+    rect(p, 107.6, 18.6, 2.4, 1.6, deep);
+    rect(p, 108.4, 19, 1, 0.9, '#e8e4d0');
+    rect(p, 0.6, 19.6, 0.9, 1.4, '#a01818');
+    tankTurret(p, paint, dark, deep);
+    if (green) {
+      camouflage(p);
+    }
+    p.restore();
+    var wheelsAt = TANK_WHEELS.map(function (wx) { return [wx, G - TANK_WHEEL_R - 0.9, TANK_WHEEL_R]; });
+    return {path: TANK_OUTLINE, x: x, y: y, wheels: wheelsAt};
+  }
+  // The track round its sprocket, wheels and idler, links and all: the run under the wheels
+  // lies on the road and moves back under them, the run on top forward; the wheels turn.
+  function tankTrack(p, travel) {
+    var G = TANK_GROUND, s = TANK_SPROCKET, d = TANK_IDLER;
+    p.strokeStyle = '#1f1e1a';
+    p.lineWidth = 1.1;
+    p.lineJoin = 'round';
+    p.beginPath();
+    p.moveTo(TANK_WHEELS[0] - 3, G - 0.55);
+    p.lineTo(TANK_WHEELS[5] + 2, G - 0.55);
+    p.arc(d[0], d[1], d[2] + 0.55, 0.9, -1.5708, true);
+    p.lineTo(s[0], s[1] - s[2] - 0.55);
+    p.arc(s[0], s[1], s[2] + 0.55, -1.5708, -3.95, true);
+    p.closePath();
+    p.stroke();
+    p.lineJoin = 'miter';
+    // Its links: the shoes' grousers on the road, and round the sprocket and idler.
+    var shift = ((-travel % TANK_LINK) + TANK_LINK) % TANK_LINK;
+    for (var lx = TANK_WHEELS[0] - 3 + shift; lx < TANK_WHEELS[5] + 2; lx += TANK_LINK) {
+      rect(p, lx, G - 0.35, 0.7, 0.35, '#0c0c0a');
+      rect(p, lx + 0.2, G - 1.1, 0.4, 0.3, '#3a3830');
+    }
+    [s, d].forEach(function (hub) {
+      var turnAt = travel / (hub[2] + 0.55);
+      for (var a = 0; a < 6.2832; a += TANK_LINK / (hub[2] + 0.55)) {
+        var at = a + turnAt;
+        circle(p, hub[0] + Math.cos(at) * (hub[2] + 0.75), hub[1] + Math.sin(at) * (hub[2] + 0.75), 0.32, '#0c0c0a');
+      }
+    });
+    // The sprocket's teeth, the idler and the road wheels, turning.
+    tankWheel(p, s[0], s[1], s[2], travel, 9, true);
+    tankWheel(p, d[0], d[1], d[2], travel, 5, false);
+    TANK_WHEELS.forEach(function (wx) { tankWheel(p, wx, G - TANK_WHEEL_R - 0.9, TANK_WHEEL_R, travel, 6, false); });
+  }
+  function tankWheel(p, cx, cy, r, travel, spokes, toothed) {
+    circle(p, cx, cy, r, '#24231e');
+    circle(p, cx, cy, r - 0.7, '#4c4a40');
+    circle(p, cx, cy, r * 0.42, '#36352e');
+    var spin = travel / r;
+    for (var i = 0; i < spokes; i += 1) {
+      var a = spin + i * 6.2832 / spokes, reach = toothed ? r - 0.2 : r * 0.66;
+      circle(p, cx + Math.cos(a) * reach, cy + Math.sin(a) * reach, toothed ? 0.55 : 0.42, toothed ? '#24231e' : '#2a2924');
+    }
+    circle(p, cx, cy, 0.6, '#77746a');
+  }
+  function tankTurret(p, paint, dark, deep) {
+    // The bustle's basket, packed: bedrolls, boxes, a net.
+    rect(p, 18, 7, 9, 8, deep);
+    rect(p, 18.6, 8.6, 3.4, 2.6, css(blend(paint, [70, 64, 44], 0.5)));
+    rect(p, 22.6, 7.6, 3.8, 3.6, css(blend(paint, [40, 40, 34], 0.4)));
+    p.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+    p.lineWidth = 0.25;
+    p.beginPath();
+    for (var mesh = 19; mesh < 27; mesh += 1.6) {
+      segment(p, mesh, 7, mesh, 15);
+    }
+    segment(p, 18, 11.6, 27, 11.6);
+    p.stroke();
+    // The gun: the barrel in its thermal sleeve, the fume extractor a third of the way, the
+    // muzzle's sensor on top; behind its mantlet, slammed back as it fires.
+    var back = tankRecoil * 5;
+    p.save();
+    p.translate(-back, 0);
+    p.fillStyle = vertical(p, 8.8, 12, [[0, css(blend(paint, [255, 255, 255], 0.18))], [1, dark]]);
+    p.beginPath();
+    p.moveTo(82, 8.8);
+    p.lineTo(158, 9.3);
+    p.lineTo(158, 11.5);
+    p.lineTo(82, 12);
+    p.closePath();
+    p.fill();
+    rect(p, 104, 8.3, 10, 4.4, dark);
+    rect(p, 104.4, 8.4, 9.2, 0.7, css(blend(paint, [255, 255, 255], 0.2)));
+    [95, 121, 134, 146].forEach(function (band) { rect(p, band, 9, 0.4, 2.8, deep); });
+    rect(p, 155.4, 8, 2, 1.3, deep);
+    p.restore();
+    rect(p, 79.6, 8.2, 3.8, 4.8, dark);
+    p.fillStyle = gloss(p, 4.4, 15.6, paint);
+    p.fill(TANK_TURRET);
+    // Its side's plates and the smoke dischargers on its cheek.
+    p.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+    p.lineWidth = 0.3;
+    p.beginPath();
+    segment(p, 28, 9.4, 79, 9.4);
+    segment(p, 46, 4.6, 46, 15.4);
+    segment(p, 64, 4.6, 64, 15.4);
+    p.stroke();
+    for (var tube = 0; tube < 3; tube += 1) {
+      rect(p, 71.6 + tube * 1.5, 10.6 - tube * 0.5, 1.1, 1.8, deep);
+    }
+    // The gunner's sight in its armoured box over the gun, its window forward.
+    rect(p, 71, 1.8, 9, 2.8, css(blend(paint, [0, 0, 0], 0.12)));
+    rect(p, 79.2, 2.4, 0.8, 1.6, '#141a20');
+    // The commander's sight on its post; the loader's hatch and machine gun.
+    rect(p, 52.6, 1.4, 2.2, 3.2, dark);
+    rect(p, 51.4, 0, 5, 1.6, css(blend(paint, [0, 0, 0], 0.15)));
+    rect(p, 56, 0.4, 0.5, 0.9, '#141a20');
+    rect(p, 39.6, 3.4, 7, 1.2, dark);
+    p.strokeStyle = deep;
+    p.lineWidth = 0.5;
+    p.beginPath();
+    segment(p, 42, 2.8, 50, 2.4);
+    p.stroke();
+    // Its two whip aerials at the back, thrown forward as it stops and back as it goes.
+    var sway = (riding ? riding.slope : 0) * 260;
+    p.strokeStyle = 'rgba(20, 20, 18, 0.8)';
+    p.lineWidth = 0.3;
+    p.beginPath();
+    [29, 33].forEach(function (base, i) {
+      p.moveTo(base, 6);
+      p.quadraticCurveTo(base + sway * 0.3, -10, base + sway + i * 0.8, -26 + i * 3);
+    });
+    p.stroke();
+  }
+  // The British green's black: broad patches over the hull, turret and skirts.
+  // Each patch a ragged run of points round its middle, slanting as it was sprayed.
+  var TANK_CAMO = [[12, 23, 8, 4], [40, 21, 11, 5], [78, 24, 9, 4], [34, 8, 9, 4], [60, 7, 8, 4], [93, 18, 6, 3], [120, 10.4, 7, 2]].map(function (patch, n) {
+    var shape = new Path2D(), random = seeded(n * 97 + 5);
+    for (var a = 0; a < 6.2832; a += 0.7) {
+      var reach = 0.6 + 0.5 * random(), px = patch[0] + Math.cos(a) * patch[2] * reach + Math.sin(a) * patch[3] * 0.5;
+      shape[a ? 'lineTo' : 'moveTo'](px, patch[1] + Math.sin(a) * patch[3] * reach);
+    }
+    shape.closePath();
+    return shape;
+  });
+  function camouflage(p) {
+    p.save();
+    p.clip(TANK_OUTLINE);
+    p.fillStyle = 'rgba(22, 24, 20, 0.62)';
+    TANK_CAMO.forEach(function (patch) { p.fill(patch); });
+    p.restore();
+  }
+
   // ---------------------------------------------------------- all of them --
   // Each kind's drawer, and how long and tall it is and how high its head and tail lights.
   var DRAWERS = {
     continental: continental, monte: monte, nova: nova, rabbit: rabbit, ltd: ltd, taxi: taxi, dmc: dmc, flyingDmc: flyingDmc, sedan: sedan, wagon: wagon, pickup: pickup, semi: semi, blower: blower, bike: bike, buggy: buggy,
     raider: raider, rig: rig, wedge: wedge, bubble: bubble, hover: hover, hauler: hauler, ebike: ebike,
-    armoured: armoured, glowcoupe: glowcoupe, atomcar: atomcar, atomvan: atomvan,
+    armoured: armoured, glowcoupe: glowcoupe, atomcar: atomcar, atomvan: atomvan, challenger: challenger,
   };
   var VEHICLES = {
     continental: {length: 76.4, height: 18.8, head: 9.9, tail: 9.8},
@@ -1560,6 +1761,9 @@
     glowcoupe: {length: 70.5, height: 18.6, head: 9.5, tail: 10.1},
     atomcar: {length: 70, height: 20.6, head: 10, tail: 12.6},
     atomvan: {length: 60, height: 27.4, head: 10, tail: 11.5},
+    // Its lights are on its hull, well behind the gun's muzzle (`nose`); at a run, 70 km/h
+    // (`top`).
+    challenger: {length: 158, height: 37, head: 17.6, tail: 16.7, nose: 110, top: 117},
   };
   // Who drives where, and in what paint.
   var EVERYDAY = ['sedan', 'wagon', 'pickup', 'semi', 'monte', 'nova', 'rabbit', 'ltd', 'dmc'];
@@ -1568,13 +1772,17 @@
   var WASTED = ['blower', 'bike', 'buggy', 'raider', 'buggy', 'raider', 'rig'], RUST = [[140, 74, 40], [110, 92, 70], [96, 60, 44], [150, 110, 60]];
   var ATOMS = ['atomcar', 'atomcar', 'atomvan'], PASTEL = [[104, 184, 176], [232, 146, 124], [222, 184, 84], [150, 170, 220], [196, 52, 58]];
   var GANGS = ['armoured', 'glowcoupe', 'armoured', 'glowcoupe', 'semi', 'bike'], DUSK = [[40, 42, 48], [150, 30, 90], [30, 110, 130], [180, 150, 40], [90, 90, 96]];
+  var ARMOUR = ['challenger'], KHAKI = [[86, 96, 64], [86, 96, 64], [178, 160, 116]];
   var SLEEK = ['wedge', 'bubble', 'hover', 'wedge', 'hover', 'hauler', 'ebike', 'flyingDmc'], SHEEN = [[236, 240, 244], [40, 44, 52], [180, 188, 200], [30, 140, 150], [220, 100, 40]];
-  var TRAFFIC = {
-    city: {kinds: EVERYDAY.concat(['taxi', 'taxi', 'taxi', 'taxi', 'taxi', 'taxi']), paints: COLOURS},
-    wasteland: {kinds: WASTED, paints: RUST},
-    future: {kinds: SLEEK, paints: SHEEN},
-    badlands: {kinds: GANGS, paints: DUSK},
-    atomic: {kinds: ATOMS, paints: PASTEL},
+  // The fleets a biome's traffic is drawn from (its `traffic`).
+  var FLEETS = {
+    everyday: {kinds: EVERYDAY, paints: COLOURS},
+    cabs: {kinds: EVERYDAY.concat(['taxi', 'taxi', 'taxi', 'taxi', 'taxi', 'taxi']), paints: COLOURS},
+    wasted: {kinds: WASTED, paints: RUST},
+    sleek: {kinds: SLEEK, paints: SHEEN},
+    gangs: {kinds: GANGS, paints: DUSK},
+    atoms: {kinds: ATOMS, paints: PASTEL},
+    armour: {kinds: ARMOUR, paints: KHAKI},
   };
   // The still kinds' bodies (all but their turning wheels and their shadows) are drawn once
   // at the screen's pixels and kept (`bodies`, by kind and paint; again when the size
@@ -1644,11 +1852,10 @@
   // over the cached body so it can build and fade without remaking it.
   var wear = {dust: 0, frost: 0};
   var DUST_COLOUR = [150, 126, 92], FROST_COLOUR = [228, 238, 248];
-  var DUSTY = {wasteland: 1, aftermath: 1, warzone: 0.8, asteroids: 0.7, desert: 0.4, badlands: 0.4};
   function weatherOurCar(seconds, where) {
     var dustWanted = 0;
-    Object.keys(DUSTY).forEach(function (biome) {
-      dustWanted = Math.max(dustWanted, DUSTY[biome] * deepIn(where, biome));
+    Object.keys(BIOMES).forEach(function (biome) {
+      dustWanted = Math.max(dustWanted, BIOMES[biome].dust * deepIn(where, biome));
     });
     var raining = precipNow && precipNow.kind === 'rain';
     var snowing = precipNow && precipNow.kind === 'snow';
@@ -1722,7 +1929,6 @@
   // goes off BEAMS back, past where its headlights reach, so by night its light slides on
   // and off the screen with it.
   var other = null, otherDue = 4, lane = 0, LANES = [RT + 39, RT + 20], BEAMS = 150;
-  var NO_TRAFFIC = {aftermath: 1, warzone: 1, asteroids: 1, underworld: 1};
   function moveOther(seconds) {
     if (!other) {
       otherDue -= seconds;
@@ -1735,6 +1941,7 @@
       }
     }
     dontLinger(seconds);
+    driveTank(other, seconds);
     other.x += (other.speed - velocity) * seconds;
     other.wheel += other.speed * seconds / 5;
     if (other.x < -other.length - BEAMS || other.x > cols + 40) {
@@ -1753,6 +1960,23 @@
       other.speed += (slower ? -1 : 1) * 25 * seconds;
     }
   }
+  // A tank isn't driven steadily: it comes on at speed and picks a new pace every few
+  // seconds, near its top, now and then slowing hard, and gets there as a 62-tonne one
+  // does, slow to gather speed and quick to shed it.
+  // So its hull is seen to lean back as it pulls away and pitch forward as it slows.
+  var TANK_PULL = 16, TANK_STOP = 42;
+  function driveTank(v, seconds) {
+    var top = VEHICLES[v.kind].top;
+    if (!top) {
+      return;
+    }
+    if ((v.paceDue = (v.paceDue || 0) - seconds) <= 0) {
+      v.paceDue = 4 + Math.random() * 5;
+      v.pace = Math.random() < 0.1 ? 0.3 * top : (0.75 + 0.25 * Math.random()) * top;
+    }
+    var want = Math.min(top, v.pace === undefined ? v.speed : v.pace);
+    v.speed += Math.max(-TANK_STOP * seconds, Math.min(TANK_PULL * seconds, want - v.speed));
+  }
   // A new vehicle, at a speed well off ours but no more than FASTEST (180 km/h: at any more
   // than that ours passes everyone), or none for now: none in a glitch, in the biomes nobody drives, or
   // after the bombs till the next biome.
@@ -1760,19 +1984,29 @@
     var gap = 65 + 85 * Math.random(), ahead = velocity > 120 && (velocity + gap > FASTEST || Math.random() < 0.5);
     var theirs = ahead ? Math.max(40, Math.min(FASTEST, velocity - gap)) : velocity + gap;
     var where = biomeAt(odometer + (ahead ? cols + 10 : 0), 1);
-    if (glitch || NO_TRAFFIC[where] || (blast && blast.boom && spanAt(odometer) === blast.span)) {
+    if (glitch || !BIOMES[where].traffic || (blast && blast.boom && spanAt(odometer) === blast.span)) {
       otherDue = 2;
       return null;
     }
-    var traffic = TRAFFIC[where] || {kinds: EVERYDAY, paints: COLOURS};
+    var traffic = FLEETS[BIOMES[where].traffic];
     var kind = traffic.kinds[Math.floor(Math.random() * traffic.kinds.length)];
+    var top = VEHICLES[kind].top;
+    if (top) {
+      // A tank's slower than us, or faster only while we've slowed below it.
+      theirs = (0.8 + 0.2 * Math.random()) * top;
+      if (Math.abs(theirs - velocity) < 15) {
+        otherDue = 2;
+        return null;
+      }
+      ahead = theirs < velocity;
+    }
     // Only one we'd come up behind can be in our lane.
     var inOurLane = ahead && Math.random() < 0.5;
     var length = VEHICLES[kind].length;
     return {
       speed: theirs, wheel: 0, kind: kind, ground: inOurLane ? RT + 39 : RT + 20, ourLane: inOurLane, length: length,
       lane: 0, passing: false, beside: 0,
-      x: ahead ? cols + 10 : -length - BEAMS,
+      x: ahead ? cols + 10 : -length - BEAMS, pace: theirs, paceDue: 4 + 4 * Math.random(),
       paint: OWN_PAINT[kind] || traffic.paints[Math.floor(Math.random() * traffic.paints.length)],
     };
   }
@@ -1784,7 +2018,7 @@
       puffs.push({x: carX, y: ground - 5, age: 0, size: 1, colour: [210, 210, 214]});
     }
     var wet = roadWet > 0.05;
-    var dusty = !wet && /desert|wasteland|badlands|aftermath|warzone|asteroids/.test(biomeAt(odometer + carX, 1));
+    var dusty = !wet && BIOMES[biomeAt(odometer + carX, 1)].dust > 0;
     if (sharp && (wet || dusty) && velocity > 30) {
       lit.forEach(function (v) { kickUp(v, seconds, wet); });
     }

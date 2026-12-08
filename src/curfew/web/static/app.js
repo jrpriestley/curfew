@@ -264,7 +264,6 @@ function enhance(root) {
     setTimeout(leave, 8000);
   });
   startLive(root);
-  placeSky();
   tick();
   // The theme menu: shows which one is in force (the server sets data-theme).
   var theme = document.documentElement.getAttribute('data-theme') || 'system';
@@ -803,21 +802,6 @@ function tick() {
 }
 setInterval(tick, 1000);
 
-// The sun crosses its track in the top bar from dawn to nightfall on an
-// arc, low at the ends and highest at midday; the moon crosses it by night.
-function placeSky() {
-  var body = document.querySelector('.sky-body');
-  if (!body) { return; }
-  var now = new Date();
-  var hours = now.getHours() + now.getMinutes() / 60;
-  var up = Number(body.dataset.up), down = Number(body.dataset.down);
-  var across = hours >= up && hours < down ? (hours - up) / (down - up)
-    : ((hours - down + 24) % 24) / (24 - down + up);
-  body.style.setProperty('--across', across.toFixed(4));
-  body.style.setProperty('--height', Math.sin(Math.PI * across).toFixed(4));
-}
-setInterval(placeSky, 60000);
-
 // --------------------------------------------------------------- crosshair --
 
 // History charts: a line follows the pointer to the period under it (whose
@@ -893,13 +877,13 @@ function tvFlow() {
   location.assign('/tv/flow?back=' + encodeURIComponent(location.pathname));
 }
 
-// Zen (Menu on the remote, which the app hands over): the screensaver with no words and
-// no asteroids, its data at a fifth of the speed. Kept on the TV until Menu again; from
+// Zen (Options' first, on the screensaver; Menu elsewhere): the screensaver with no words
+// and no asteroids, its data at a fifth of the speed. Kept on the TV till turned off; from
 // another page, Menu starts the screensaver in it.
 function tvZenOn() {
   return /(^|; )curfew_zen=1/.test(document.cookie);
 }
-function tvZen() {
+function tvZenToggle() {
   var on = !(document.querySelector('main.tv-flow') && tvZenOn());
   flowKeep('curfew_zen', on ? '1' : '');
   document.documentElement.classList.toggle('zen', on);
@@ -911,8 +895,20 @@ if (document.documentElement.classList.contains('tv-saver') && tvZenOn()) {
   document.documentElement.classList.add('zen');
 }
 
-// OK on the screensaver: the next theme, faded to in place, kept for next time.
-function tvNextLook() {
+// Menu on the remote, which the app hands to tvZen (its name from when Menu was zen's alone,
+// kept so the installed apps go on calling it): on the screensaver, Options (flow.js);
+// elsewhere, the screensaver in zen.
+function tvZen() {
+  if (document.querySelector('main.tv-flow') && window.flowOptions) {
+    window.flowOptions.toggle();
+  } else {
+    tvZenToggle();
+  }
+}
+
+// OK on the screensaver: the next theme (or, from Options, -1: the one before), faded to
+// in place, kept for next time.
+function tvNextLook(way) {
   var flow = document.querySelector('main.tv-flow');
   var looks = ['space', 'simple', 'town', 'forest', 'highway'], at = 0;
   looks.forEach(function (each, index) {
@@ -920,7 +916,7 @@ function tvNextLook() {
       at = index;
     }
   });
-  var look = looks[(at + 1) % looks.length];
+  var look = looks[(at + (way || 1) + looks.length) % looks.length];
   flowKeep('curfew_flow', look);
   var scene = document.getElementById('flow');
   if (scene && scene.switchLook) {
@@ -945,14 +941,18 @@ function tvFlowToggle() {
   }
 }
 
-// The TV app's remote on the screensaver: Menu (or z) for zen, up for more sound, down for
-// less, left and right for Highway's minimum speed, channel up and down (or fast forward
-// and rewind) for its next and previous biome, OK for the next theme, any other key back.
+// The TV app's remote on the screensaver: Menu (or z) for Options (flow.js: which takes
+// the keys while it's open), up for more sound, down for less, left and right for Highway's
+// minimum speed, channel up and down (or fast forward and rewind) for its next and previous
+// biome, OK for the next theme, any other key back.
 var BIOME_KEYS = {ChannelUp: 1, ChannelDown: -1, PageUp: 1, PageDown: -1, MediaFastForward: 1, MediaRewind: -1};
 // By number too, as a WebView may not know their names.
 var BIOME_CODES = {427: 'ChannelUp', 428: 'ChannelDown', 166: 'ChannelUp', 167: 'ChannelDown', 33: 'PageUp', 34: 'PageDown'};
 function flowKey(key) {
   var highway = document.querySelector('main.flow-highway');
+  if (key !== 'z' && key !== 'Z' && key !== 'ContextMenu' && window.flowOptions && window.flowOptions.key(key)) {
+    return;
+  }
   if (key === 'z' || key === 'Z' || key === 'ContextMenu') {
     tvZen();
   } else if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -1023,4 +1023,138 @@ if (document.documentElement.classList.contains('tv-page')) {
     var minutes = main ? Number(main.dataset.saver) : 0;
     if (minutes && !busy && Date.now() - tvLastKey > minutes * 60000) { tvFlow(); }
   }, 5000);
+}
+
+// Passkeys: sign in with one (Face ID on an iPhone), or add one to the account (Network).
+// Their bytes go as base64url, as curfew keeps and checks them (webauthn.py).
+function b64u(buffer) {
+  var text = '', bytes = new Uint8Array(buffer);
+  for (var i = 0; i < bytes.length; i += 1) { text += String.fromCharCode(bytes[i]); }
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64u(text) {
+  var plain = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+  var bytes = new Uint8Array(plain.length);
+  for (var i = 0; i < plain.length; i += 1) { bytes[i] = plain.charCodeAt(i); }
+  return bytes.buffer;
+}
+function passkeyPost(action, fields) {
+  return fetch(action, {method: 'POST', body: new URLSearchParams(fields), credentials: 'same-origin'});
+}
+function passkeySay(button, words) {
+  var note = button.parentNode.querySelector('.passkey-note');
+  if (note) { note.textContent = words; }
+}
+// A refusal or a cancel is the person's choice: said plainly, not as an error.
+function passkeyFailed(button, error) {
+  passkeySay(button, error && error.name === 'NotAllowedError' ? 'Cancelled.' : 'That didn’t work' + (error && error.name ? ' (' + error.name + ').' : '.'));
+}
+function passkeyName() {
+  var agent = navigator.userAgent;
+  return /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Macintosh/.test(agent) ? 'Mac' : /Android/.test(agent) ? 'Android' : 'Passkey';
+}
+// `quiet`: asked for without a press, so a refusal says nothing (the button's there): `auto`,
+// as the page opens; or `signal`, the name field's suggestion (autofill: `mediation:
+// conditional`, waiting till a saved passkey's picked there, ended by a press of the button).
+function passkeySignIn(button, quiet) {
+  if (!quiet) { passkeySay(button, ''); }
+  passkeyPost('/passkey/begin', {purpose: 'signin'})
+    .then(function (response) { return response.json(); })
+    .then(function (begun) {
+      var asked = {publicKey: {challenge: unb64u(begun.challenge), rpId: begun.rp, userVerification: 'required', timeout: 60000}};
+      if (quiet && quiet.signal) {
+        asked.mediation = 'conditional';
+        asked.signal = quiet.signal;
+      }
+      return navigator.credentials.get(asked)
+        .then(function (made) {
+          return passkeyPost('/passkey/signin', {
+            challenge: begun.challenge, id: b64u(made.rawId), clientData: b64u(made.response.clientDataJSON),
+            authData: b64u(made.response.authenticatorData), signature: b64u(made.response.signature),
+          });
+        });
+    })
+    .then(function (response) {
+      if (response.ok) { location.reload(); } else { passkeySay(button, 'That passkey isn’t one curfew knows.'); }
+    })
+    .catch(function (error) { if (!quiet) { passkeyFailed(button, error); } });
+}
+// The name field's passkeys (autofill), asked for again before its challenge goes stale: the
+// server keeps one 2 minutes, the field waits as long as the page.
+var passkeyWaiting = null;
+function passkeyAutofill(button) {
+  if (!document.querySelector('input[autocomplete~="webauthn"]') || !PublicKeyCredential.isConditionalMediationAvailable) { return; }
+  PublicKeyCredential.isConditionalMediationAvailable().then(function (can) {
+    if (!can || !window.AbortController) { return; }
+    var waiting = {controller: new AbortController()};
+    waiting.renew = setTimeout(function () {
+      waiting.controller.abort();
+      passkeyAutofill(button);
+    }, 100000);
+    passkeyWaiting = waiting;
+    passkeySignIn(button, {signal: waiting.controller.signal});
+  }).catch(function () {});
+}
+function passkeyStopWaiting() {
+  if (passkeyWaiting) {
+    clearTimeout(passkeyWaiting.renew);
+    passkeyWaiting.controller.abort();
+    passkeyWaiting = null;
+  }
+}
+function passkeyAdd(button) {
+  passkeySay(button, '');
+  passkeyPost('/passkey/begin', {purpose: 'add'})
+    .then(function (response) { return response.json(); })
+    .then(function (begun) {
+      return navigator.credentials.create({publicKey: {
+        challenge: unb64u(begun.challenge), rp: begun.rp,
+        user: {id: unb64u(begun.user.id), name: begun.user.name, displayName: begun.user.name},
+        pubKeyCredParams: [{type: 'public-key', alg: -7}],
+        authenticatorSelection: {residentKey: 'required', userVerification: 'required'},
+        excludeCredentials: begun.exclude.map(function (id) { return {type: 'public-key', id: unb64u(id)}; }),
+        attestation: 'none', timeout: 60000,
+      }}).then(function (made) {
+        return passkeyPost('/passkey/add', {
+          challenge: begun.challenge, clientData: b64u(made.response.clientDataJSON),
+          attestation: b64u(made.response.attestationObject), name: passkeyName(),
+        });
+      });
+    })
+    .then(function (response) {
+      if (response.ok) { location.reload(); } else { passkeySay(button, 'curfew couldn’t use that passkey.'); }
+    })
+    .catch(function (error) { passkeyFailed(button, error); });
+}
+if (window.PublicKeyCredential) {
+  document.querySelectorAll('[data-passkey-signin], [data-passkey-add]').forEach(function (button) {
+    button.hidden = false;
+    button.addEventListener('click', function () {
+      passkeyStopWaiting();
+      if (button.hasAttribute('data-passkey-add')) { passkeyAdd(button); } else { passkeySignIn(button); }
+    });
+  });
+  // On a device that signs in with a passkey: Face ID at once (where the browser allows it
+  // unpressed; else the button), and no suggestion in the name field to race it.
+  var passkeyButton = document.querySelector('[data-passkey-signin]');
+  if (passkeyButton && passkeyButton.hasAttribute('data-passkey-auto')) {
+    passkeySignIn(passkeyButton, {auto: true});
+  } else if (passkeyButton) {
+    passkeyAutofill(passkeyButton);
+  }
+} else {
+  // No passkeys in this browser: the password, folded under the passkey, open.
+  document.querySelectorAll('details[data-password]').forEach(function (fold) { fold.open = true; });
+}
+// A passkey's session locks after data-lock seconds away; put away that long, the page reloads
+// to show it (else an iPhone shows the page as it was left, till something's pressed).
+if (document.body.dataset.lock) {
+  var passkeyHidden = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      passkeyHidden = Date.now();
+    } else if (passkeyHidden && Date.now() - passkeyHidden > Number(document.body.dataset.lock) * 1000) {
+      location.reload();
+    }
+  });
 }

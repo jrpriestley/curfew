@@ -78,7 +78,7 @@
   }
   // Where a ruinous biome meets a built one, their tiles leave a gap between them.
   function ruinous(biome) {
-    return biome === 'wasteland' || biome === 'aftermath' || biome === 'warzone' || biome === 'asteroids' || biome === 'underworld';
+    return BIOMES[biome].ruin;
   }
   // Every layer scrolls at its own rate and no other, and nothing in it fades or hides on
   // screen: a biome's pieces come on from the right and scroll off to the left.

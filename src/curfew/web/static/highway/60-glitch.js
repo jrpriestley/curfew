@@ -9,12 +9,12 @@
   // `gl` is this frame's state: g, how badly it glitches (0 to 1); blank, in the void; p,
   // how far back it's come (-1 before it starts); flash, the whiteout.
   var GLITCH = 0.05, ONSET = 12, VOID = 30, RETURN = 8, glitch = null, glitchFree = 0, worldOn = true;
-  var gl = {g: 0, blank: false, p: -1, flash: 0}, ALTS = ['country', 'city', 'desert', 'coast', 'future', 'badlands', 'wasteland'];
+  var gl = {g: 0, blank: false, p: -1, flash: 0}, ALTS = Object.keys(BIOMES).sort().filter(function (b) { return BIOMES[b].glitchAlt; });
   function glitchDue(n) {
     var into = odometer % SPAN;
     return !glitch && odometer > glitchFree && into > 0.5 * SPAN && into < 0.6 * SPAN
       && flow.hash('glitch' + luck + '|' + n) < GLITCH
-      && spanBiome(n) !== 'atomic' && (!blast || odometer > (blast.span + 3) * SPAN);
+      && !has(spanBiome(n), 'blast') && (!blast || odometer > (blast.span + 3) * SPAN);
   }
   function watchGlitch(time) {
     var n = spanAt(odometer);

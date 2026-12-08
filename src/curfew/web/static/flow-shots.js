@@ -214,6 +214,19 @@ window.flowShots = function (ready) {
     drop(ac, out, {at: 0.01, from: 95, to: 36, peak: 0.8, decay: 1.1 * heavy});
     roar(ac, out, {at: 0.01, from: 420, to: 80, peak: 1.6, attack: 0.02, decay: 2.2 * heavy});
   }
+  // A jet tearing past: a roar swelling to it and falling away, its pitch falling.
+  function jet(ac) {
+    var out = stage(ac, {drive: 1.4, tail: 1, dark: 3, wet: 0.3});
+    roar(ac, out, {noise: 'white', type: 'bandpass', q: 0.7, at: 0.05, from: 2600, to: 600, peak: 0.5, attack: 1.3, decay: 3});
+    roar(ac, out, {at: 0.05, from: 700, to: 160, peak: 1.3, attack: 1.5, decay: 3.2});
+  }
+  // A machine gun far off: a burst of short cracks.
+  function rattle(ac) {
+    var out = stage(ac, {drive: 1.8, tail: 0.8, dark: 4, wet: 0.5}), cracks = 6 + Math.floor(Math.random() * 8);
+    for (var n = 0; n < cracks; n += 1) {
+      roar(ac, out, {noise: 'white', type: 'bandpass', q: 1.2, at: 0.02 + n * 0.085 + Math.random() * 0.01, from: 1800, to: 700, peak: 0.5, decay: 0.07});
+    }
+  }
   function bolt(ac) {
     var out = stage(ac, {drive: 2, tail: 0.8, dark: 3, wet: 0.35}), tone = ac.createOscillator(), g = gain(ac, 0), high = 1700 + Math.random() * 900;
     tone.type = 'sawtooth';
@@ -316,10 +329,10 @@ window.flowShots = function (ready) {
   // always heard. `ready` is called with each's name and buffer.
   var RECIPES = {
     thump: [3.2, thump, 1], hum: [4.2, hum, 1], charge: [2, charge, 1], bolt: [1.1, bolt, 2], vent: [4.5, vent, 1], cannon: [4, cannon, 1], blast: [9.5, blast, 2],
-    impact: [4, impact, 3], artillery: [3.4, artillery, 2],
+    impact: [4, impact, 3], artillery: [3.4, artillery, 2], jet: [5, jet, 1], rattle: [1.6, rattle, 2],
   };
   // The recorded, and what stands in for one that won't load: a recipe, a loop, or nothing.
-  var RECORDED = ['rain', 'cannon', 'beam', 'impact', 'fall', 'debris', 'artillery', 'blast', 'thunder', 'lava', 'pass'], LOOPED = {rain: 1, lava: 1};
+  var RECORDED = ['rain', 'cannon', 'beam', 'impact', 'fall', 'debris', 'artillery', 'blast', 'thunder', 'lava', 'pass', 'tank'], LOOPED = {rain: 1, lava: 1, tank: 1};
   function loudest(buffer) {
     var data = buffer.getChannelData(0), most = 0;
     for (var i = 0; i < data.length; i += 1) {
@@ -394,7 +407,7 @@ window.flowShots = function (ready) {
   addLoop('engine', function () { return engineLoop(false); });
   addLoop('engineLoad', function () { return engineLoop(true); });
   RECORDED.forEach(addRecording);
-  ['thump', 'hum', 'charge', 'bolt', 'vent'].forEach(addRecipe);
+  ['thump', 'hum', 'charge', 'bolt', 'vent', 'jet', 'rattle'].forEach(addRecipe);
   function nextJob() {
     var job = jobs.shift();
     if (job) {

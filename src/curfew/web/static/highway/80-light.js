@@ -215,13 +215,6 @@
         above.push({x: x + 9, k: 0.8 * night.dark, wide: 26, tint: [255, 218, 160]});
       });
     }
-    // The adverts light a car as it passes through what they throw on the road.
-    if (night.dark > 0.05) {
-      adCasts.forEach(function (cast) {
-        var here = castAt(cast, castAcross(v.ground));
-        above.push({x: here.x, k: 0.8 * castStrength(cast), wide: 0.8 * here.half, tint: cast.c});
-      });
-    }
     return above.filter(function (l) { return l.x > v.x - 3 * l.wide && l.x < v.x + v.length + 3 * l.wide; });
   }
   // The top as one smooth line, broken where it drops or rises sharply: an upright face
@@ -274,7 +267,7 @@
       if (!v.on) {
         return;
       }
-      beam(p, v.x + v.length - 0.6, v.ground - VEHICLES[v.kind].head + bodyDown(v, v.length), 0.95);
+      beam(p, v.x + noseOf(v) - 0.6, v.ground - VEHICLES[v.kind].head + bodyDown(v, noseOf(v)), 0.95);
       // Its spill along the rail and posts ahead, each caught as it passes through.
       pool(p, v.x + v.length + 70, RT - 4, 64, 7, v.ground < RT + 30 ? 0.6 : 0.4);
     });
@@ -314,7 +307,7 @@
     lightLines(dark);
     // The badlands' line by night: pink and cyan, glowing faintly.
     for (var dx = -(odometer % 24); dx < cols; dx += 24) {
-      var tint = deepIn(dx + odometer + 12, 'badlands');
+      var tint = roadOf(dx + odometer + 12, 'neon');
       if (tint) {
         var neonDash = Math.round((dx + odometer) / 24) % 2 ? [255, 90, 200] : [80, 230, 255];
         rect(ctx, dx, RT + 22.4, 12, 1.2, css(neonDash, 0.55 * dark * tint));
@@ -355,6 +348,10 @@
   }
   // A vehicle's sides are lit by its own lights only: the lamps stand over the road's far
   // side, behind it, and reach only its top (topLight).
+  // Where a vehicle's headlights are along it: at its front, but for a tank's, on its hull.
+  function noseOf(v) {
+    return VEHICLES[v.kind].nose || v.length;
+  }
   function nightVehicle(v) {
     if (!night.on || !v.shape) {
       return;
@@ -363,7 +360,7 @@
     if (sharp) {
       shadeBoardWith(function (p) {
         if (v.on) {
-          pool(p, v.x + v.length - 2, v.ground - 8, 12, 9, 0.8);
+          pool(p, v.x + noseOf(v) - 2, v.ground - 8, 12, 9, 0.8);
           pool(p, v.x, v.ground - 6, 10, 5, 0.45);
         }
       });
@@ -388,7 +385,7 @@
       return;
     }
     var strength = Math.max(dark, inTunnel(v.x, v.x + v.length) ? 0.85 : 0);
-    var hx = v.x + v.length - 0.6, hy = v.ground - VEHICLES[v.kind].head + bodyDown(v, v.length);
+    var hx = v.x + noseOf(v) - 0.6, hy = v.ground - VEHICLES[v.kind].head + bodyDown(v, noseOf(v));
     var air = flow.ultra || (sharp && precipNow && (precipNow.kind === 'rain' || precipNow.fog));
     ctx.globalCompositeOperation = 'lighter';
     // Soft and small at every level: bigger, it's a blob.
@@ -406,7 +403,7 @@
   // On a TV a vehicle's shade is laid straight on it, lighter toward its lights: the board
   // filled and copied again for each vehicle was most of what night cost there.
   function plainShade(v, outline) {
-    var x0 = v.x - 2, x1 = v.x + v.length + 2, nose = v.x + v.length - 2, across = [x0, v.x + 10, nose - 12, nose - 5, nose, x1];
+    var x0 = v.x - 2, x1 = v.x + v.length + 2, nose = v.x + noseOf(v) - 2, across = [x0, v.x + 10, nose - 12, nose - 5, nose, x1];
     tunnels.forEach(function (t) { across.push(t[0] - 0.1, t[0] + 0.1, t[1] - 0.1, t[1] + 0.1); });
     var shade = ctx.createLinearGradient(x0, 0, x1, 0);
     across.filter(function (x) { return x >= x0 && x <= x1; }).sort(function (a, b) { return a - b; }).forEach(function (x) {

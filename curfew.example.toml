@@ -4,7 +4,7 @@
 [web]
 host = "0.0.0.0"                      # the router firewall drops WAN, so all addresses is fine
 port = 8088
-users = ["curfew-admin", "al"]        # login-only system accounts (no shell, sshd DenyUsers)
+users = ["bo-web", "al"]              # login-only system accounts (no shell, sshd DenyUsers)
 viewers = ["cy"]                      # the same, read-only: Home and the screensaver only
 tls_dir = "/etc/homehub-router/tls"  # server.crt, server.key, ca.crt (make-cert.sh)
 

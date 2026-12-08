@@ -4,6 +4,7 @@
   var SLOT_EXTRAS = {
     mid: function (time, seconds, now) {
       drawPlumes(time);
+      drawBalloons(time);
       drawFallout(time);
       drawSearchlights(time);
       drawRises(now);
@@ -13,10 +14,25 @@
       // The sea's glitter, under the headlands.
       glitter(RT - 66, RT - 2, seaAt(sunAt.x), time, 31);
       drawImpacts(time, seconds);
+      drawFlares(seconds);
+      drawWalker(time, seconds);
+      drawFountains();
+      // The beam's craters on the ground, then who's on it, then the bodies it threw.
+      drawScorches(seconds);
+      drawLegion(time, seconds);
+      drawSquads(time, seconds);
+      drawFallen(seconds);
+      drawOrbital(time, seconds);
+      // The warplanes over all that: the far things are behind them (63-battlefield).
+      drawWarbirds(seconds, time);
     },
-    hills: function (time) {
+    hills: function (time, seconds) {
       drawMills(time, 0.16, 0.6, 60, 71);
       drawGuns(time);
+      drawTanks(time, seconds);
+      // The sphere's out where the legion is, but drawn here, over everything there and
+      // the hills' trenches and tanks too, so it's always seen whole.
+      drawSphere(time, seconds);
     },
     near: function (time, seconds) {
       drawMills(time, 0.25, 1, 95, 83);
@@ -39,13 +55,13 @@
   function seaAt(x) {
     return [0, 35, 70].map(function (up) { return bandRate(RT - up); }).reduce(function (least, rate) {
       var at = odometer * rate + x, n = spanOver(at, rate);
-      var into = spanNow(n) === 'coast' ? Math.min(at - spanEdge(n, rate), spanEdge(n + 1, rate) - at) : 0;
+      var into = BIOMES[spanNow(n)].band === 'sea' ? Math.min(at - spanEdge(n, rate), spanEdge(n + 1, rate) - at) : 0;
       return Math.min(least, flow.smoothstep(into / SHORE));
     }, 1);
   }
   // The sky's tint follows the biome we're in, remade at most twice a second while it shifts.
   function easeTint(seconds) {
-    var want = TINTS[biomeAt(odometer + cols * 0.5, 1)];
+    var want = BIOMES[biomeAt(odometer + cols * 0.5, 1)].tint;
     if (want.some(function (c, i) { return Math.abs(tint[i] - c) > 0.5; })) {
       tint = tint.map(function (c, i) { return c + (want[i] - c) * Math.min(1, seconds * 0.15); });
       if ((skyDue -= seconds) <= 0) {
@@ -163,7 +179,8 @@
   }
   // A car closing on us is heard going by, once, from a few seconds off.
   function hearPass(gap) {
-    if (!gap || other.heard) {
+    // A tank isn't a car going by: it's heard all the while it's here (soundOf's `tank`).
+    if (!gap || other.heard || other.kind === 'challenger') {
       return;
     }
     var soon = -gap / (other.speed - velocity);
@@ -171,6 +188,15 @@
       other.heard = true;
       var faster = other.speed - velocity, left = -(other.x + other.length) / faster, right = (cols - other.x) / faster;
       flow.sound.pass(soon, gap > 0 ? 1 : -1, Math.min(left, right), Math.max(left, right));
+    }
+  }
+  // A biome held (Controls' Hold, a TV's Settings): the spans ahead are made it too, before
+  // they're reached, so the road goes on through it.
+  var heldBiome = null;
+  function keepHeld() {
+    if (heldBiome) {
+      var n = spanAt(odometer);
+      spanOf[n + 1] = spanOf[n + 2] = heldBiome;
     }
   }
   // How loud what's at `x` is for its place: all of it well on the screen, less at its edge,
@@ -187,19 +213,32 @@
     }, 0);
   }
   // What's heard (flow-sound.js).
+  // How far into a biome whose `sound` is `what` the middle of the screen is.
+  function heard(what) {
+    var mid = odometer + cols * 0.5, here = biomeAt(mid, 1);
+    return worldOn && BIOMES[here].sound === what ? deepIn(mid, here) : 0;
+  }
   function soundOf(shown, throttle) {
     var middle = ours.x + ours.length / 2, gap = shown ? other.x + other.length / 2 - middle : 0, wind = flow.weather && flow.weather.wind;
+    var tank = shown && other.kind === 'challenger';
     hearPass(gap);
     flow.sound.drive({
       speed: velocity / TOP,
       tunnel: tunnelled(flow.sound.lead),
       wind: Math.min(1, (wind || 0) / 40),
       rain: precipNow && precipNow.kind === 'rain' ? Math.min(1, precipNow.amount || 0.5) : 0,
-      passing: shown ? Math.max(0, 1 - Math.abs(gap) / 160) : 0,
+      passing: shown && !tank ? Math.max(0, 1 - Math.abs(gap) / 160) : 0,
+      // A tank: heard across the whole screen, the more the nearer; its speed (TOP is
+      // 240 km/h) and whether it's pulling away or stopping.
+      tank: tank ? 0.35 + 0.65 * Math.max(0, 1 - Math.abs(gap) / 220) : 0,
+      tankAt: gap / 220,
+      tankKmh: tank ? other.speed / TOP * 240 : 0,
+      tankPull: tank ? Math.max(-1, Math.min(1, (other.pull || 0) / ((other.pull || 0) > 0 ? TANK_PULL : TANK_STOP))) : 0,
       passAt: gap / 160,
       passSpeed: shown ? (other.speed - velocity) / TOP : 0,
       rpm: box.rpm, throttle: throttle, shift: box.shift,
-      war: worldOn ? deepIn(odometer + cols * 0.5, 'warzone') : 0,
+      war: heard('war'),
+      front: heard('front'),
       lava: worldOn ? hell : 0,
       glitch: gl.g,
       world: gl.blank ? Math.max(0, gl.p) : 1,
@@ -225,9 +264,9 @@
     highwayScene.ultra = Boolean(flow.ultra);
     var driving = drive(seconds, calm);
     watchBlast(time);
+    keepHeld();
     watchGlitch(time);
     precipNow = flow.precip;
-    adCasts = [];
     wetRoad(seconds);
     easeTint(seconds);
     var now = Date.now();
@@ -276,7 +315,6 @@
     }
     nightBegin(scene);
     nightRoad();
-    castAdverts();
     if (worldOn) {
       glitter(RT + 4, RT + 42, 0.7 * roadWet, time, 37);
     }
@@ -298,7 +336,7 @@
     ctx.restore();
   }
   // Every biome, in the order they're stepped through.
-  var TOUR = ['asteroids', 'atomic', 'badlands', 'city', 'coast', 'country', 'desert', 'future', 'underworld', 'warzone', 'wasteland'];
+  var TOUR = Object.keys(BIOMES).sort().filter(function (b) { return BIOMES[b].tour; });
   var highwayScene = {
     turn: 0,
     lift: null,
@@ -326,30 +364,58 @@
     route: function () { return null; },
     // For the frame report: the biome at the middle of the screen.
     where: function () { return biomeAt(odometer + cols * 0.5, 1); },
+    // The same, for people.
+    title: function () { return biomeTitle(biomeAt(odometer + cols * 0.5, 1)); },
     frame: highwayFrame,
     // To the next biome of TOUR's, or (-1) the one before, at its beginning, its sign coming up
     // (Controls, or up and down held); whatever was going on in this one is left behind. The span before it is made the
     // same, as the far layers would show that one for a while yet. Returns its name.
     toBiome: function (way) {
-      var here = biomeAt(odometer + cols * 0.5, 1), next = spanAt(odometer) + 2;
-      var name = TOUR[(TOUR.indexOf(here === 'aftermath' ? 'atomic' : here) + way + TOUR.length) % TOUR.length];
-      spanOf[next - 1] = spanOf[next] = name;
-      odometer = next * SPAN + 60;
-      // Each biome's pictures are tens of megabytes, and stepped through quickly they'd pile up.
-      dropAllPictures();
-      glitch = blast = other = null;
-      rocks = [];
-      bits = [];
-      craft = [];
-      strikes = [];
-      hell = name === 'underworld' ? 1 : 0;
-      tint = TINTS[name].slice();
-      makeSky();
-      return name.charAt(0).toUpperCase() + name.slice(1);
+      var here = biomeAt(odometer + cols * 0.5, 1);
+      var name = TOUR[(TOUR.indexOf(homeOf(here)) + way + TOUR.length) % TOUR.length];
+      if (heldBiome) {
+        heldBiome = name;
+      }
+      return goToBiome(name);
+    },
+    // Hold the biome that's showing (or `name`, gone to now, as the screen remembered it), so
+    // the road goes on through it; null lets them change again. Returns the one held.
+    hold: function (name) {
+      heldBiome = name === null ? null : name && BIOMES[name] ? name : biomeAt(odometer + cols * 0.5, 1);
+      if (name && heldBiome === name && biomeAt(odometer + cols * 0.5, 1) !== name) {
+        goToBiome(name);
+      }
+      return heldBiome;
     },
     ground: function () {},
     drive: function () { return []; },
     over: function () {},
   };
+  // Go to a biome at its beginning, its sign coming up (stepping through them, or one held);
+  // whatever was going on in this one is left behind. Returns its name, for the screen.
+  function goToBiome(name) {
+    var next = spanAt(odometer) + 2;
+    spanOf[next - 1] = spanOf[next] = name;
+    odometer = next * SPAN + 60;
+    // Each biome's pictures are tens of megabytes, and stepped through quickly they'd pile up.
+    dropAllPictures();
+    glitch = blast = other = null;
+    rocks = [];
+    bits = [];
+    craft = [];
+    strikes = [];
+    legion = walker = sphere = ray = null;
+    fallen = [];
+    squads = [];
+    scorches = [];
+    hell = has(name, 'hellSky') ? 1 : 0;
+    tint = BIOMES[name].tint.slice();
+    makeSky();
+    return biomeTitle(name);
+  }
+  // A biome's name for people (Options, a step to it): its `title`, else its own.
+  function biomeTitle(name) {
+    return BIOMES[name].title || name.charAt(0).toUpperCase() + name.slice(1);
+  }
   return highwayScene;
 };

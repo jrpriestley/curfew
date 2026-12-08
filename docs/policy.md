@@ -40,6 +40,15 @@ nothing decides blocking any other way. Display order is `STATUS_ORDER`.
 - Pause: until resumed, or for 30 min / 1 h / 2 h / until `[schedules] morning`
   (07:00). *Pause all* / *Resume all* act on every profile; devices outside profiles are
   untouched.
+- A pause can be lifted for a while (`lift`, `lift_until`, `LIFT_MINUTES` 60; since
+  1.145.0): a parent's Resume. Allowed as if resumed (schedules still apply) until then, and
+  paused again after, if the pause still stands. Any pause or resume ends a lift; the admin's
+  Resume beside a lifted pause ends it for good.
+- What a parent (`[web] parents`) may do is checked here, not on the page
+  (`apply_parent_action`, `PARENT_ACTIONS`): pause for 30 min or 1 h, Resume (a lift), Pause
+  all / Resume all the same way, bonus time with no more than an hour of it to run, Revoke.
+  Anything else (a pause until resumed or morning, a device moved between profiles, schedules,
+  sites, creating, renaming, deleting) raises PermissionError, a 403.
 - Bonus time (15/30/60 min) lifts a block that's on now, or, given up to 24 h before a
   block starts, moves its start back. More bonus extends it; *Revoke* takes it all back.
 - Timed overrides expire on their own; nothing has to clear them.
